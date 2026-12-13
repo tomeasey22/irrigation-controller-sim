@@ -1,0 +1,14 @@
+# Formatting rules: run  clang-format -i firmware/src/* firmware/sim/* tests/*.cpp tests/*.h
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 110
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AlignConsecutiveMacros: true
+AlignTrailingComments: true
+SortIncludes: false
+SpacesInContainerLiterals: true
+Cpp11BracedListStyle: false
+PointerAlignment: Left
+AllowShortBlocksOnASingleLine: Always

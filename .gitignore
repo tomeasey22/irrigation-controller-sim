@@ -1,0 +1,13 @@
+# build output
+build/
+cmake-build-*/
+*.o
+*.a
+mwc_sim
+unit_tests
+# simulator memory files
+*.nv
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
