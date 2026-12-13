@@ -1,39 +1,39 @@
 # Run: build/mwc_sim < tests/sessions/basic.txt
-TIME 1 05:59
+# Tunnels start at 06:00: pump 1 primes for 5 s, then zones 1 and 2 open
+TIME 1 05:59 2
 ADV 61
 STATUS
-ADV 600
+ADV 30
 STATUS
-# rain does not hold Tunnels (indoor), Beds is not running
-RAIN 1
-ADV 5
-STATUS
-RAIN 0
+PROG 1
+# Beds runs alongside; rain holds it, then it resumes with time kept
 START 2
-ADV 5
-STATUS
+ADV 10
 RAIN 1
 ADV 3
 STATUS
 RAIN 0
-ADV 3
-STATUS
-WIND 40
 ADV 2
 STATUS
-WIND 0
-MAN 16 30
+ZONE 7
+# manual advance, then a burst pipe stops everything after 3 faults
+NEXT 1
 ADV 2
 STATUS
-# burst pipe: 200 lpm extra
-LEAK 200
-ADV 25
+EXTRA 3000
+ADV 90
 STATUS
+FLOG 4
 CLEAR
-LEAK 10
-ADV 65
+EXTRA 0
+# percentages and options
+BUDGET 50
+PPCT 3 50
+OPT 20 1
+OPT
+TIME 2 09:59 2
+ADV 61
 STATUS
+ZLOG 3
 LOG 8
-PROG 3
-BUDGET 300
 FOO

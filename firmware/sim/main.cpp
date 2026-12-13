@@ -9,10 +9,12 @@
  *
  * Simulator-only commands (not part of the controller protocol):
  *   ADV secs     advance simulated time, running the main loop in 100 ms ticks
- *   RAIN 0|1     rain sensor dry / wet
+ *   RAIN 0|1     rain switch open / closed
  *   WIND kph     wind speed
- *   LEAK lpm     extra flow on the meter (burst pipe or stuck valve)
- *   RSTOP 0|1    remote stop input
+ *   EXTRA mls    extra flow on the meter in mL/s (burst pipe, stuck valve, leak)
+ *   FSCALE pct   scale zone flow, e.g. 50 for a blocked filter
+ *   SUSP 0|1     suspend input (for example a tank float switch)
+ *   STIN 0|1     start input
  *
  * On the real board main() would set up clocks, GPIO, the UART and the
  * watchdog, then run the same loop:
@@ -25,16 +27,17 @@
 #include "sim_hal.h"
 
 int main(int argc, char** argv) {
-    static SimHal hal; // static: large NV array stays off the stack
+    static SimHal hal; // static: the large NV array stays off the stack
     const char* nvFile = argc > 1 ? argv[1] : nullptr;
     if (nvFile) hal.loadNvFile(nvFile);
 
-    Controller ctl(hal);
+    static Controller ctl(hal);
     Comms comms(ctl);
-    hal.settings = &ctl.settings;
+    hal.ctl = &ctl;
     ctl.begin();
 
-    char line[80], reply[1024];
+    static char reply[COMMS_REPLY_SIZE];
+    char line[80];
     while (fgets(line, sizeof line, stdin)) {
         if (!strchr(line, '\n') && !feof(stdin)) {
             // Over-long line: discard the rest rather than treating it as a second command,
@@ -63,12 +66,20 @@ int main(int argc, char** argv) {
             hal.wind = (uint16_t)x;
             continue;
         }
-        if (sscanf(line, "LEAK %u", &x) == 1) {
-            hal.leak = (uint16_t)x;
+        if (sscanf(line, "EXTRA %u", &x) == 1) {
+            hal.extraMls = x;
             continue;
         }
-        if (sscanf(line, "RSTOP %u", &x) == 1) {
-            hal.in[IN_REMOTE_STOP] = x != 0;
+        if (sscanf(line, "FSCALE %u", &x) == 1) {
+            hal.flowScalePct = x;
+            continue;
+        }
+        if (sscanf(line, "SUSP %u", &x) == 1) {
+            hal.in[IN_SUSPEND] = x != 0;
+            continue;
+        }
+        if (sscanf(line, "STIN %u", &x) == 1) {
+            hal.in[IN_START] = x != 0;
             continue;
         }
         comms.handleLine(line, reply, sizeof reply);

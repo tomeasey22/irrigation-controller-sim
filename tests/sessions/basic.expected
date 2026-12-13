@@ -1,54 +1,56 @@
-> TIME 1 05:59
+> TIME 1 05:59 2
 {"ok":true}
 > ADV 61
 > STATUS
-{"time":"Mon 06:00:01","budget":100,"rain":0,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"1100000000000000","progs":"RIIIII"}
-> ADV 600
+{"time":"Mon 06:00:01","c14":2,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.00,"low":0.00,"high":0.00,"daily":0,"total":0,"pumps":"10","alarm":"none","faults":0,"zones":"pp00000000000000","progs":"RIIIII"}
+> ADV 30
 > STATUS
-{"time":"Mon 06:10:01","budget":100,"rain":0,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RIIIII"}
-> RAIN 1
-> ADV 5
-> STATUS
-{"time":"Mon 06:10:06","budget":100,"rain":1,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RIIIII"}
-> RAIN 0
+{"time":"Mon 06:00:31","c14":2,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":1.34,"low":0.80,"high":1.87,"daily":34,"total":34,"pumps":"10","alarm":"none","faults":0,"zones":"1100000000000000","progs":"RIIIII"}
+> PROG 1
+{"prog":1,"name":"Tunnels","enabled":1,"percent":100,"rows":3,"grid":[[[1,600],[2,600]],[[3,600],[4,600]],[[5,600],[6,600]]],"delay":0,"starts":["06:00","18:00"],"days":{"mode":"every","mask":0,"skip":1},"cycle":null,"rain_inhibit":0,"wind_limit":0,"state":"R","row":1}
 > START 2
 {"ok":true,"prog":2}
-> ADV 5
-> STATUS
-{"time":"Mon 06:10:11","budget":100,"rain":0,"wind":0,"flow":245,"expected":245,"pump":1,"alarm":"none","valves":"0011001110000000","progs":"RRIIII"}
+> ADV 10
 > RAIN 1
 > ADV 3
 > STATUS
-{"time":"Mon 06:10:14","budget":100,"rain":1,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RPIIII"}
+{"time":"Mon 06:00:44","c14":2,"auto":1,"manual_pct":100,"rain":1,"wind":0,"suspend":0,"flow":3.55,"low":0.80,"high":1.87,"daily":79,"total":79,"pumps":"10","alarm":"none","faults":0,"zones":"110000hhh0000000","progs":"RPIIII"}
 > RAIN 0
-> ADV 3
-> STATUS
-{"time":"Mon 06:10:17","budget":100,"rain":0,"wind":0,"flow":245,"expected":245,"pump":1,"alarm":"none","valves":"0011001110000000","progs":"RRIIII"}
-> WIND 40
 > ADV 2
 > STATUS
-{"time":"Mon 06:10:19","budget":100,"rain":0,"wind":40,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RPIIII"}
-> WIND 0
-> MAN 16 30
-{"ok":true,"valve":16,"secs":30}
+{"time":"Mon 06:00:46","c14":2,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":3.28,"low":2.46,"high":5.74,"daily":85,"total":85,"pumps":"10","alarm":"none","faults":0,"zones":"1100001110000000","progs":"RRIIII"}
+> ZONE 7
+{"zone":7,"name":"Zone 07","low":0.55,"high":1.28,"group":2,"pumps":"10","state":"on","remaining":889}
+> NEXT 1
+{"ok":true}
 > ADV 2
 > STATUS
-{"time":"Mon 06:10:21","budget":100,"rain":0,"wind":0,"flow":275,"expected":275,"pump":1,"alarm":"none","valves":"0011001110000001","progs":"RRIIII"}
-> LEAK 200
-> ADV 25
+{"time":"Mon 06:00:48","c14":2,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":3.28,"low":2.46,"high":5.74,"daily":93,"total":93,"pumps":"10","alarm":"none","faults":0,"zones":"0011001110000000","progs":"RRIIII"}
+> EXTRA 3000
+> ADV 90
 > STATUS
-{"time":"Mon 06:10:46","budget":100,"rain":0,"wind":0,"flow":200,"expected":0,"pump":0,"alarm":"high_flow","valves":"0000000000000000","progs":"IIIIII"}
+{"time":"Mon 06:02:18","c14":2,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":3.00,"low":0.00,"high":0.00,"daily":601,"total":601,"pumps":"00","alarm":"flow_stop","faults":3,"zones":"0000000000000000","progs":"IIIIII"}
+> FLOG 4
+{"faults":[{"t":"Mon 06:01:46","ev":"FLOW STOP","arg":3},{"t":"Mon 06:01:46","ev":"High flow","arg":710},{"t":"Mon 06:01:26","ev":"High flow","arg":710},{"t":"Mon 06:01:06","ev":"High flow","arg":710}]}
 > CLEAR
 {"ok":true}
-> LEAK 10
-> ADV 65
+> EXTRA 0
+> BUDGET 50
+{"ok":true,"manual_pct":50}
+> PPCT 3 50
+{"ok":true,"prog":3,"pct":50}
+> OPT 20 1
+{"opt":20,"name":"Parallel progs","value":1,"min":0,"max":6}
+> OPT
+{"opts":[[6,6],[7,1],[8,50],[9,1],[10,1],[11,1],[20,1],[21,2],[28,1],[29,1],[30,0],[31,0],[32,3],[40,0],[41,0],[48,2]]}
+> TIME 2 09:59 2
+{"ok":true}
+> ADV 61
 > STATUS
-{"time":"Mon 06:11:51","budget":100,"rain":0,"wind":0,"flow":10,"expected":0,"pump":0,"alarm":"leak","valves":"0000000000000000","progs":"IIIIII"}
+{"time":"Tue 10:00:01","c14":2,"auto":1,"manual_pct":50,"rain":0,"wind":0,"suspend":0,"flow":0.04,"low":0.24,"high":0.56,"daily":601,"total":601,"pumps":"01","alarm":"none","faults":0,"zones":"0000000000001100","progs":"IIRIII"}
+> ZLOG 3
+{"zones":[{"zone":9,"prog":2,"start":"Mon 06:00","secs":71,"litres":104},{"zone":8,"prog":2,"start":"Mon 06:00","secs":71,"litres":104},{"zone":7,"prog":2,"start":"Mon 06:00","secs":71,"litres":104}]}
 > LOG 8
-{"log":[{"t":"Mon 06:11:46","ev":"LEAK ALARM","arg":10},{"t":"Mon 06:10:46","ev":"Alarm cleared","arg":0},{"t":"Mon 06:10:41","ev":"Valve off","arg":16},{"t":"Mon 06:10:41","ev":"Program stopped","arg":2},{"t":"Mon 06:10:41","ev":"Valve off","arg":9},{"t":"Mon 06:10:41","ev":"Valve off","arg":8},{"t":"Mon 06:10:41","ev":"Valve off","arg":7},{"t":"Mon 06:10:41","ev":"Program stopped","arg":1}]}
-> PROG 3
-{"prog":3,"name":"Mist bench","enabled":1,"days":127,"starts":["10:00","12:00","14:00","16:00"],"steps":[[13,120],[14,120]],"parallel":2,"rain_inhibit":0,"wind_limit":0,"state":"I"}
-> BUDGET 300
-{"ok":true,"budget":250}
+{"log":[{"t":"Tue 10:00:00","ev":"Zone on","arg":14},{"t":"Tue 10:00:00","ev":"Zone on","arg":13},{"t":"Tue 10:00:00","ev":"Pump on","arg":2},{"t":"Tue 10:00:00","ev":"Program start","arg":3},{"t":"Tue 10:00:00","ev":"Queued","arg":3},{"t":"Mon 06:02:18","ev":"Alarm cleared","arg":0},{"t":"Mon 06:01:46","ev":"Pump off","arg":1},{"t":"Mon 06:01:46","ev":"Program stopped","arg":2}]}
 > FOO
 {"err":"bad command"}

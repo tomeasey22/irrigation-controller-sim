@@ -49,10 +49,12 @@ target_link_libraries(unit_tests PRIVATE mwc_core)
 target_compile_options(unit_tests PRIVATE ${MWC_WARNINGS})
 add_test(NAME unit_tests COMMAND unit_tests)
 
-# End-to-end check: a scripted serial session must produce the recorded output.
-add_test(NAME session_golden
-  COMMAND ${CMAKE_COMMAND}
-    -DSIM=$<TARGET_FILE:mwc_sim>
-    -DINPUT=${CMAKE_SOURCE_DIR}/tests/sessions/basic.txt
-    -DEXPECTED=${CMAKE_SOURCE_DIR}/tests/sessions/basic.expected
-    -P ${CMAKE_SOURCE_DIR}/tests/sessions/run_session.cmake)
+# End-to-end checks: scripted serial sessions must produce the recorded output.
+foreach(session basic extended)
+  add_test(NAME session_${session}
+    COMMAND ${CMAKE_COMMAND}
+      -DSIM=$<TARGET_FILE:mwc_sim>
+      -DINPUT=${CMAKE_SOURCE_DIR}/tests/sessions/${session}.txt
+      -DEXPECTED=${CMAKE_SOURCE_DIR}/tests/sessions/${session}.expected
+      -P ${CMAKE_SOURCE_DIR}/tests/sessions/run_session.cmake)
+endforeach()

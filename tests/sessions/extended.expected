@@ -1,0 +1,99 @@
+> OPT 40 3
+{"opt":40,"name":"Start input prog","value":3,"min":0,"max":28}
+> OPT 30 1
+{"opt":30,"name":"Advance low","value":1,"min":0,"max":1}
+> OPT 32 0
+{"opt":32,"name":"Max faults","value":0,"min":0,"max":99}
+> TIME 1 09:59 1
+{"ok":true}
+> ADV 61
+> STATUS
+{"time":"Mon 10:00:01","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.04,"low":0.24,"high":0.56,"daily":0,"total":0,"pumps":"01","alarm":"none","faults":0,"zones":"0000000000001100","progs":"IIRIII"}
+> STIN 1
+> ADV 2
+> STIN 0
+> MAN 16 30
+{"ok":true,"zone":16,"secs":30}
+> PUMP 1 20
+{"ok":true}
+> ADV 3
+> STATUS
+{"time":"Mon 10:00:06","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.39,"low":0.54,"high":1.26,"daily":3,"total":3,"pumps":"11","alarm":"none","faults":0,"zones":"0000000000001101","progs":"IIRIII"}
+> SUSP 1
+> ADV 2
+> STATUS
+{"time":"Mon 10:00:08","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":1,"flow":0.53,"low":0.30,"high":0.70,"daily":5,"total":5,"pumps":"11","alarm":"none","faults":0,"zones":"000000000000hh01","progs":"IIPIII"}
+> SUSP 0
+> ADV 2
+> STATUS
+{"time":"Mon 10:00:10","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.67,"low":0.54,"high":1.26,"daily":6,"total":6,"pumps":"11","alarm":"none","faults":0,"zones":"0000000000001101","progs":"IIRIII"}
+> ADV 200
+> FSCALE 30
+> START 1
+{"ok":true,"prog":1}
+> ADV 30
+> STATUS
+{"time":"Mon 10:04:00","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.40,"low":0.80,"high":1.87,"daily":72,"total":72,"pumps":"10","alarm":"none","faults":1,"zones":"0011000000000000","progs":"RIIIII"}
+> FSCALE 100
+> STOP ALL
+{"ok":true,"stopped":"all"}
+> ENABLE 5 1
+{"ok":true,"prog":5,"enabled":1}
+> TIME 7 23:59 14
+{"ok":true}
+> ADV 61
+> STATUS
+{"time":"Mon 00:00:01","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.00,"low":0.00,"high":0.00,"daily":0,"total":72,"pumps":"00","alarm":"none","faults":0,"zones":"0000000000000000","progs":"IIIIII"}
+> TIME 1 13:59
+{"ok":true}
+> ADV 61
+> STATUS
+{"time":"Mon 14:00:01","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.04,"low":0.24,"high":0.56,"daily":1,"total":73,"pumps":"01","alarm":"none","faults":0,"zones":"0000000000001100","progs":"IIRIII"}
+> STOP ALL
+{"ok":true,"stopped":"all"}
+> EXTRA 500
+> ADV 75
+> STATUS
+{"time":"Mon 14:01:16","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.50,"low":0.00,"high":0.00,"daily":38,"total":110,"pumps":"00","alarm":"leak","faults":0,"zones":"0000000000000000","progs":"IIIIII"}
+> EXTRA 0
+> CLEAR
+{"ok":true}
+> ADISABLE 1
+{"ok":true}
+> TIME 1 05:59
+{"ok":true}
+> ADV 61
+> STATUS
+{"time":"Mon 06:00:01","c14":1,"auto":0,"manual_pct":100,"rain":0,"wind":0,"suspend":0,"flow":0.00,"low":0.00,"high":0.00,"daily":38,"total":110,"pumps":"00","alarm":"none","faults":0,"zones":"0000000000000000","progs":"IIIIII"}
+> ADISABLE 0
+{"ok":true}
+> PPCT 1 50
+{"ok":true,"prog":1,"pct":50}
+> GPCT 1 50
+{"ok":true,"group":1,"pct":50}
+> START 1
+{"ok":true,"prog":1}
+> ADV 7
+> ZONE 1
+{"zone":1,"name":"Zone 01","low":0.40,"high":0.93,"group":1,"pumps":"10","state":"on","remaining":149}
+> VOLCLR DAILY
+{"ok":true}
+> OPT 9 2
+{"opt":9,"name":"Suspend input","value":2,"min":0,"max":2}
+> SUSP 1
+> ADV 1
+> START 1
+{"ok":false,"prog":1}
+> STATUS
+{"time":"Mon 06:00:09","c14":1,"auto":1,"manual_pct":100,"rain":0,"wind":0,"suspend":1,"flow":0.27,"low":0.00,"high":0.00,"daily":2,"total":113,"pumps":"00","alarm":"none","faults":0,"zones":"0000000000000000","progs":"IIIIII"}
+> SUSP 0
+> FACTORY
+{"ok":true}
+> OPT
+{"opts":[[6,6],[7,1],[8,100],[9,1],[10,1],[11,1],[20,2],[21,2],[28,1],[29,1],[30,0],[31,0],[32,3],[40,0],[41,0],[48,2]]}
+> ZLOG 6
+{"zones":[{"zone":2,"prog":1,"start":"Mon 06:00","secs":1,"litres":1},{"zone":1,"prog":1,"start":"Mon 06:00","secs":1,"litres":1},{"zone":14,"prog":3,"start":"Mon 14:00","secs":1,"litres":0},{"zone":13,"prog":3,"start":"Mon 14:00","secs":1,"litres":0},{"zone":4,"prog":1,"start":"Mon 10:03","secs":5,"litres":1},{"zone":3,"prog":1,"start":"Mon 10:03","secs":5,"litres":1}]}
+> FLOG 5
+{"faults":[{"t":"Mon 14:01:02","ev":"LEAK","arg":50},{"t":"Mon 10:03:55","ev":"Low flow","arg":40}]}
+> LOG 10
+{"log":[{"t":"Mon 06:00:09","ev":"Defaults loaded","arg":0},{"t":"Mon 06:00:09","ev":"Pump off","arg":1},{"t":"Mon 06:00:09","ev":"Program stopped","arg":1},{"t":"Mon 06:00:09","ev":"Zone off","arg":2},{"t":"Mon 06:00:09","ev":"Zone off","arg":1},{"t":"Mon 06:00:09","ev":"Suspend","arg":0},{"t":"Mon 06:00:07","ev":"Zone on","arg":2},{"t":"Mon 06:00:07","ev":"Zone on","arg":1},{"t":"Mon 06:00:02","ev":"Pump on","arg":1},{"t":"Mon 06:00:02","ev":"Program start","arg":1}]}

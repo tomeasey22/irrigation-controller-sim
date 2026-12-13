@@ -1,6 +1,6 @@
 /**
  * @file config.h
- * @brief Build-time limits for the MW-16 multi-wire irrigation controller.
+ * @brief Build-time limits for the MW-16 multi-wire irrigation controller model.
  *
  * Everything is sized at compile time and nothing is allocated on the heap.
  * On a small microcontroller the heap fragments over months of uptime, so
@@ -9,22 +9,31 @@
 #pragma once
 #include <stdint.h>
 
-#define NUM_VALVES   16 ///< valve outputs V1..V16 (24 VAC solenoids)
-#define NUM_PROGRAMS 6  ///< independent irrigation programs
-#define MAX_STEPS    16 ///< valves per program, run in any order
-#define MAX_STARTS   4  ///< automatic start times per program
-#define MAX_PARALLEL 6  ///< hydraulic limit: valves open at once, across all programs
-#define LOG_SIZE     32 ///< event log ring buffer entries
-#define NAME_LEN     12 ///< names include the terminating zero
+// ---- capacity ------------------------------------------------------------------
+#define NUM_ZONES       16 ///< zone (valve) outputs Z1..Z16, 24 VAC solenoids
+#define NUM_PROGRAMS    28 ///< programs available; option 6 sets how many are in use
+#define MAX_ROWS        16 ///< program rows, run one after another
+#define MAX_COLS        4  ///< program columns, run side by side
+#define MAX_AUTO_STARTS 6  ///< automatic start times per program
+#define MAX_OPEN_ZONES  6  ///< output current limit: zones energised at once
+#define NUM_PUMPS       2  ///< pump outputs P1 and P2
+#define NUM_GROUPS      8  ///< zone groups for group percent
+#define NAME_LEN        11 ///< 10 characters plus the terminating zero
 
-#define NO_START          0xFFFF ///< marks an unused start-time slot
-#define LEAK_LPM_LIMIT    5      ///< flow with every valve shut that counts as a leak (L/min)
-#define LEAK_SECONDS      60     ///< a leak must persist this long before the alarm
-#define HIGH_FLOW_PCT     150    ///< flow above this % of expected trips a high-flow alarm
-#define HIGH_FLOW_SECONDS 20     ///< ...if it persists this long
-#define MAX_BUDGET_PCT    250    ///< water budget ceiling
+// ---- logs ----------------------------------------------------------------------
+#define LOG_SIZE       64 ///< event log entries
+#define ZONE_LOG_SIZE  30 ///< zone log: last 30 zones run
+#define FAULT_LOG_SIZE 16 ///< fault log entries
 
-#define NV_SIZE          1024   ///< bytes of non-volatile memory reserved for settings
-#define SETTINGS_ADDR    0      ///< where the settings block starts in non-volatile memory
+// ---- limits and timing ------------------------------------------------------------
+#define NO_START     0xFFFF ///< marks an unused start-time slot
+#define MAX_PERCENT  250    ///< ceiling for manual, program and group percent
+#define FLOW_WINDOW  10     ///< seconds of meter pulses averaged into the flow reading
+#define FLOW_CONFIRM 5      ///< seconds a reading must stay out of range to count as a fault
+#define LEAK_SECONDS 60     ///< flow with every zone shut must last this long to be a leak
+
+// ---- non-volatile storage ---------------------------------------------------------
+#define NV_SIZE          16384  ///< bytes of EEPROM or flash reserved for settings
+#define SETTINGS_ADDR    0      ///< where the settings block starts
 #define SETTINGS_MAGIC   0x4D57 ///< "MW": marks a block this firmware wrote
-#define SETTINGS_VERSION 1      ///< bump when the Settings layout changes
+#define SETTINGS_VERSION 2      ///< bump when the Settings layout changes
