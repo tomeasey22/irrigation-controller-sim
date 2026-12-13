@@ -50,3 +50,23 @@ jobs:
           -Ifirmware/src -Ifirmware/sim firmware/src firmware/sim
       - name: clang-format check
         run: clang-format --dry-run --Werror firmware/src/* firmware/sim/* tests/*.cpp tests/*.h
+
+  web-equivalence:
+    name: Browser simulator matches the C++ build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.48.0
+          python -m playwright install --with-deps chromium
+      - name: Check the page is built from the current firmware
+        run: |
+          cp web/index.html /tmp/index.committed.html
+          python3 tools/build_web.py
+          diff -q /tmp/index.committed.html web/index.html
+      - name: Replay recorded sessions in the browser
+        run: python3 tests/web/check_equivalence.py
