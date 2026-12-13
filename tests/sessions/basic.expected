@@ -1,0 +1,54 @@
+> TIME 1 05:59
+{"ok":true}
+> ADV 61
+> STATUS
+{"time":"Mon 06:00:01","budget":100,"rain":0,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"1100000000000000","progs":"RIIIII"}
+> ADV 600
+> STATUS
+{"time":"Mon 06:10:01","budget":100,"rain":0,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RIIIII"}
+> RAIN 1
+> ADV 5
+> STATUS
+{"time":"Mon 06:10:06","budget":100,"rain":1,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RIIIII"}
+> RAIN 0
+> START 2
+{"ok":true,"prog":2}
+> ADV 5
+> STATUS
+{"time":"Mon 06:10:11","budget":100,"rain":0,"wind":0,"flow":245,"expected":245,"pump":1,"alarm":"none","valves":"0011001110000000","progs":"RRIIII"}
+> RAIN 1
+> ADV 3
+> STATUS
+{"time":"Mon 06:10:14","budget":100,"rain":1,"wind":0,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RPIIII"}
+> RAIN 0
+> ADV 3
+> STATUS
+{"time":"Mon 06:10:17","budget":100,"rain":0,"wind":0,"flow":245,"expected":245,"pump":1,"alarm":"none","valves":"0011001110000000","progs":"RRIIII"}
+> WIND 40
+> ADV 2
+> STATUS
+{"time":"Mon 06:10:19","budget":100,"rain":0,"wind":40,"flow":80,"expected":80,"pump":1,"alarm":"none","valves":"0011000000000000","progs":"RPIIII"}
+> WIND 0
+> MAN 16 30
+{"ok":true,"valve":16,"secs":30}
+> ADV 2
+> STATUS
+{"time":"Mon 06:10:21","budget":100,"rain":0,"wind":0,"flow":275,"expected":275,"pump":1,"alarm":"none","valves":"0011001110000001","progs":"RRIIII"}
+> LEAK 200
+> ADV 25
+> STATUS
+{"time":"Mon 06:10:46","budget":100,"rain":0,"wind":0,"flow":200,"expected":0,"pump":0,"alarm":"high_flow","valves":"0000000000000000","progs":"IIIIII"}
+> CLEAR
+{"ok":true}
+> LEAK 10
+> ADV 65
+> STATUS
+{"time":"Mon 06:11:51","budget":100,"rain":0,"wind":0,"flow":10,"expected":0,"pump":0,"alarm":"leak","valves":"0000000000000000","progs":"IIIIII"}
+> LOG 8
+{"log":[{"t":"Mon 06:11:46","ev":"LEAK ALARM","arg":10},{"t":"Mon 06:10:46","ev":"Alarm cleared","arg":0},{"t":"Mon 06:10:41","ev":"Valve off","arg":16},{"t":"Mon 06:10:41","ev":"Program stopped","arg":2},{"t":"Mon 06:10:41","ev":"Valve off","arg":9},{"t":"Mon 06:10:41","ev":"Valve off","arg":8},{"t":"Mon 06:10:41","ev":"Valve off","arg":7},{"t":"Mon 06:10:41","ev":"Program stopped","arg":1}]}
+> PROG 3
+{"prog":3,"name":"Mist bench","enabled":1,"days":127,"starts":["10:00","12:00","14:00","16:00"],"steps":[[13,120],[14,120]],"parallel":2,"rain_inhibit":0,"wind_limit":0,"state":"I"}
+> BUDGET 300
+{"ok":true,"budget":250}
+> FOO
+{"err":"bad command"}

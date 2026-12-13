@@ -1,0 +1,39 @@
+# Run: build/mwc_sim < tests/sessions/basic.txt
+TIME 1 05:59
+ADV 61
+STATUS
+ADV 600
+STATUS
+# rain does not hold Tunnels (indoor), Beds is not running
+RAIN 1
+ADV 5
+STATUS
+RAIN 0
+START 2
+ADV 5
+STATUS
+RAIN 1
+ADV 3
+STATUS
+RAIN 0
+ADV 3
+STATUS
+WIND 40
+ADV 2
+STATUS
+WIND 0
+MAN 16 30
+ADV 2
+STATUS
+# burst pipe: 200 lpm extra
+LEAK 200
+ADV 25
+STATUS
+CLEAR
+LEAK 10
+ADV 65
+STATUS
+LOG 8
+PROG 3
+BUDGET 300
+FOO
