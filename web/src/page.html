@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Irrigation controller simulator</title>
+<meta name="claude:search" content="An interactive simulator of a 16-zone multi-wire irrigation controller with a 28-program grid scheduler, two primed pumps, rain, suspend and start inputs, and flow-meter fault detection. Press MENU, START, STOP, number and arrow keys on a hardware-style front panel with a graphical LCD, change inputs on the field wiring, run it from a web dashboard or serial console, and read the C++ firmware. Resembles an embedded systems demo or a horticultural irrigation control panel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e6e8e3,#14171a);--ink:light-dark(#16191c,#e8eae6);--mute:light-dark(#5b6168,#9aa1a8);--panel:light-dark(#ffffff,#1e2226);--line:light-dark(#cfd3cc,#30363c);--acc:#0b72d9;--ok:#1aa34a;--warn:#e0a400;--bad:#d9302b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+pre,.scroll{overflow-x:auto}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding-block:22px 10px}
+h1{font-size:clamp(28px,4.2vw,44px);line-height:1.05;margin:0 0 8px;font-weight:600;letter-spacing:-.01em}
+.sub{margin:0;color:var(--mute);max-width:72ch}
+.simbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.simbar .lbl{color:var(--mute);font-size:14px;margin-right:4px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;min-height:40px;padding:0 13px;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:40px;padding:0 14px;font-size:15px}
+.btn:disabled{opacity:.45}
+</style>
+<header class="wrap">
+  <h1>Irrigation controller simulator</h1>
+  <p class="sub">A working model of a 16-zone multi-wire controller: a 28-program grid scheduler, two primed pumps, rain, suspend and start inputs, and flow-meter fault detection, driven from the keypad, the field wiring, a web app or a serial port. The logic is a JavaScript port of the C++ firmware in the last tab. It is my own study code built from public product information, not any manufacturer's firmware.</p>
+  <div class="simbar">
+    <span class="lbl">Sim speed</span>
+    <div class="seg" id="speed" role="group" aria-label="Simulation speed">
+      <button data-s="0" aria-pressed="false">Pause</button><button data-s="1" aria-pressed="true">1×</button><button data-s="10" aria-pressed="false">10×</button><button data-s="60" aria-pressed="false">60×</button><button data-s="600" aria-pressed="false">600×</button>
+    </div>
+    <button class="btn" id="reset">Power cycle</button>
+  </div>
+</header>
+
+<style>
+.stage{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:22px;padding-block:14px 26px}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.box{background:linear-gradient(#d9dcd6,#c3c7c0);border-radius:22px;padding:clamp(14px,2.4vw,24px);box-shadow:0 1px 0 #fff inset,0 -2px 0 #9fa49c inset,0 14px 30px rgba(0,0,0,.22);color:#2a2e31}
+.brand{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:#4a4f53;margin-bottom:10px}
+.brand b{font-size:16px;color:#23272a}
+.bezel{background:#2b2f33;border-radius:12px;padding:12px;box-shadow:0 2px 0 rgba(255,255,255,.35),0 -1px 0 #000 inset}
+#lcd{display:block;width:100%;height:auto;border-radius:4px;background:#aebd7c}
+.leds{display:flex;gap:16px;flex-wrap:wrap;margin:14px 2px 4px;font-size:13px;color:#3b4044}
+.led{display:inline-flex;align-items:center;gap:6px}
+.led i{width:11px;height:11px;border-radius:50%;background:#7b807a;box-shadow:0 0 0 2px #a9aea6 inset}
+.led.on i{box-shadow:0 0 8px currentColor;background:currentColor}
+.led.g{color:#18b24a}.led.y{color:#e6a700}.led.b{color:#1d7fe6}.led.r{color:#e23a2f}
+.led span{color:#3b4044}
+.keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 10px repeat(3,minmax(0,1fr));grid-auto-rows:50px;gap:8px;margin-top:14px}
+.k{border:0;border-radius:10px;background:linear-gradient(#41464b,#2c3034);color:#eef0ec;font-size:16px;font-weight:500;box-shadow:0 3px 0 #15181a,0 1px 0 rgba(255,255,255,.18) inset;min-height:44px;padding:0 4px}
+.k:active{transform:translateY(2px);box-shadow:0 1px 0 #15181a}
+.k.num{background:linear-gradient(#f4f5f2,#dcdfd9);color:#23272a;box-shadow:0 3px 0 #9fa49c}
+.k.start{background:linear-gradient(#26a454,#1b7f40);box-shadow:0 3px 0 #0f4f27}
+.k.stop{background:linear-gradient(#d8443a,#ae2d25);box-shadow:0 3px 0 #6a1712}
+.k.menu{background:linear-gradient(#2f6fb5,#245a94);box-shadow:0 3px 0 #163a61}
+.k small{display:block;font-size:11px;line-height:1.1;font-weight:400;opacity:.9}
+.k.auto{font-size:13px;line-height:1.15;white-space:nowrap}
+.hint{font-size:13px;color:#4a4f53;margin:10px 2px 0}
+</style>
+<main class="wrap stage">
+  <section aria-label="Controller front panel">
+    <div class="box">
+      <div class="brand"><b>MW-16 Pro</b><span>Multi-wire irrigation controller</span></div>
+      <div class="bezel"><canvas id="lcd" width="520" height="290" aria-label="Controller display"></canvas></div>
+      <div class="leds">
+        <span class="led g" id="ledPwr"><i></i><span>Power</span></span>
+        <span class="led y" id="ledP1"><i></i><span>Pump 1</span></span>
+        <span class="led y" id="ledP2"><i></i><span>Pump 2</span></span>
+        <span class="led b" id="ledRain"><i></i><span>Rain</span></span>
+        <span class="led r" id="ledAlarm"><i></i><span>Alarm</span></span>
+      </div>
+      <div class="keys" id="keys">
+        <button class="k num" data-k="1">1</button><button class="k num" data-k="2">2</button><button class="k num" data-k="3">3</button><span></span>
+        <button class="k menu" data-k="menu">MENU</button><button class="k" data-k="up" aria-label="Up">▲</button><button class="k start" data-k="start">START</button>
+        <button class="k num" data-k="4">4</button><button class="k num" data-k="5">5</button><button class="k num" data-k="6">6</button><span></span>
+        <button class="k" data-k="left" aria-label="Left">◀</button><button class="k" data-k="ok">OK</button><button class="k" data-k="right" aria-label="Right">▶</button>
+        <button class="k num" data-k="7">7</button><button class="k num" data-k="8">8</button><button class="k num" data-k="9">9</button><span></span>
+        <button class="k auto" data-k="auto"><small>SET ALL</small>AUTO DIS</button><button class="k" data-k="down" aria-label="Down">▼</button><button class="k stop" data-k="stop">STOP</button>
+        <span></span><button class="k num" data-k="0">0</button><span></span>
+      </div>
+      <p class="hint">MENU opens the menus and steps back out. START opens the start menu; STOP stops everything. On the time screen, ▶ skips a running program to its next row and AUTO DIS pauses automatic starts. Keyboard: arrows, Enter, Esc (MENU), digits, S (START), X (STOP), A (AUTO DIS).</p>
+    </div>
+  </section>
+
+<style>
+.wiring{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(14px,2vw,20px)}
+.wiring h2,.tabs h2{font-size:20px;margin:0 0 4px;font-weight:600}
+.note{margin:0 0 14px;color:var(--mute);font-size:14px}
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;background:#1c6b3d;padding:8px;border-radius:8px}
+@media(max-width:520px){.strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.t{background:#23854b;border-radius:5px;padding:6px 4px 5px;text-align:center;color:#e9f6ee;font:500 13px/1.2 "IBM Plex Mono",monospace;box-shadow:0 -2px 0 #145230 inset}
+.t i{display:block;width:12px;height:12px;border-radius:50%;margin:0 auto 4px;background:#0f3b22;box-shadow:0 0 0 2px #0b2c19 inset}
+.t.on i{background:#7dff8a;box-shadow:0 0 9px #7dff8a}
+.t.hold i,.t.wait i{background:#ffd34d;box-shadow:0 0 6px #ffd34d}
+.t small{display:block;font-size:11px;opacity:.85;min-height:13px}
+.relays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.inputs{display:grid;gap:12px;margin-top:16px}
+.row{display:grid;grid-template-columns:8.5em minmax(0,1fr) 6em;gap:10px;align-items:center}
+.row label,.row span.l{font-weight:500}
+.row output{font:500 15px "IBM Plex Mono",monospace;text-align:right}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:40px}
+.tog{justify-self:start;border:1px solid var(--line);background:var(--bg);border-radius:999px;min-height:40px;padding:0 16px}
+.tog[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.flowbar{height:14px;border-radius:7px;background:var(--bg);border:1px solid var(--line);overflow:hidden;position:relative}
+.flowbar u{position:absolute;top:0;bottom:0;background:light-dark(#cfe5d6,#24452f)}
+.flowbar b{position:absolute;top:3px;bottom:3px;left:0;background:var(--acc);border-radius:3px;transition:width .2s}
+</style>
+  <section class="wiring" aria-label="Field wiring">
+    <h2>Field wiring</h2>
+    <p class="note">Zone outputs light green when energised and yellow when waiting for a pump to prime or held by rain, wind or the suspend input.</p>
+    <div class="strip" id="strip"></div>
+    <div class="strip relays" id="relays"></div>
+    <div class="inputs">
+      <div class="row"><label for="rain">Rain switch</label><button class="tog" id="rain" aria-pressed="false">Dry</button><output id="rainO">open</output></div>
+      <div class="row"><label for="susp">Suspend input</label><button class="tog" id="susp" aria-pressed="false">Tank OK</button><output id="suspO">open</output></div>
+      <div class="row"><label for="stin">Start input</label><button class="tog" id="stin" aria-pressed="false">Open</button><output id="stinO">not set</output></div>
+      <div class="row"><label for="wind">Wind speed</label><input type="range" id="wind" min="0" max="80" step="1" value="8"><output id="windO">8 km/h</output></div>
+      <div class="row"><label for="scale">Zone flow</label><input type="range" id="scale" min="0" max="150" step="5" value="100"><output id="scaleO">100%</output></div>
+      <div class="row"><label for="extra">Extra flow</label><input type="range" id="extra" min="0" max="5000" step="50" value="0"><output id="extraO">0.00 L/s</output></div>
+      <div class="row"><span class="l">Flow meter</span><div class="flowbar" title="Reading, with the expected band shaded"><u id="fband"></u><b id="fbar"></b></div><output id="flowO">0.00 L/s</output></div>
+    </div>
+    <p class="note" style="margin:12px 0 0">Zone flow below 100% stands for a blocked filter or low pressure; extra flow for a burst pipe or a stuck valve. After a zone change the controller waits 15 s, then a reading outside the open zones' band for 5 s is a fault. Three faults stop everything. Flow above 0.10 L/s with every zone shut for 60 s is a leak.</p>
+  </section>
+</main>
+
+<style>
+.tabs{padding-block:6px 48px}
+.tablist{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:18px}
+.tablist button{border:0;background:none;min-height:46px;padding:0 14px;font-size:16px;border-bottom:3px solid transparent;color:var(--mute)}
+.tablist button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+[role=tabpanel][hidden]{display:none}
+.app{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.apphead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;background:var(--acc);color:#fff}
+.apphead b{font-size:18px}
+.apphead span{font:500 15px "IBM Plex Mono",monospace}
+.appbody{padding:18px;display:grid;gap:18px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:640px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi small{display:block;color:var(--mute);font-size:13px}
+.kpi strong{font-size:24px;font-weight:600;line-height:1.2}
+.kpi.alarm{background:var(--bad);border-color:var(--bad);color:#fff}.kpi.alarm small{color:#fff}
+.progs{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.pc{border:1px solid var(--line);border-radius:12px;padding:12px}
+.pc h3{margin:0;font-size:17px;display:flex;justify-content:space-between;gap:8px}
+.pc p{margin:4px 0 10px;color:var(--mute);font-size:14px}
+.st{font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--bg);white-space:nowrap}
+.st.R{background:var(--ok);color:#fff}.st.P{background:var(--warn);color:#1b1b1b}.st.Q{background:var(--acc);color:#fff}
+.acts{display:flex;gap:8px}
+.acts button{flex:1}
+.vgrid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+@media(max-width:640px){.vgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.vc{border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center;font-size:13px;min-height:44px;background:var(--bg)}
+.vc.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.vc.hold,.vc.wait{background:var(--warn);border-color:var(--warn);color:#1b1b1b}
+.ctrls{display:grid;grid-template-columns:auto minmax(0,1fr) 4.5em;gap:12px;align-items:center}
+.logs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:760px){.logs{grid-template-columns:minmax(0,1fr)}}
+.loglist{list-style:none;margin:0;font:13px/1.6 "IBM Plex Mono",monospace;height:210px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.loglist li b{font-weight:500;color:var(--mute);margin-right:8px}
+.app h4{margin:0 0 8px;font-size:15px}
+.con{background:#0f1214;color:#d7f5dc;border-radius:14px;padding:14px;font:14px/1.55 "IBM Plex Mono",monospace}
+.con pre{margin:0;height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.con form{display:flex;gap:8px;margin-top:10px}
+.con input{flex:1;background:#1b2023;border:1px solid #33403a;border-radius:8px;color:#d7f5dc;padding:8px 10px;font:16px "IBM Plex Mono",monospace;min-height:44px}
+.con button,.quick button{background:#1f6f3e;color:#fff;border:0;border-radius:8px;padding:0 14px;min-height:44px}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.quick button{background:#2a3236;font:13px "IBM Plex Mono",monospace}
+.files{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.files button{border:1px solid var(--line);background:var(--panel);border-radius:8px;min-height:40px;padding:0 12px;font:14px "IBM Plex Mono",monospace}
+.files button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.code{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.codehead{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px;color:var(--mute);gap:8px;flex-wrap:wrap}
+.code pre{margin:0;padding:14px;font:13.5px/1.55 "IBM Plex Mono",monospace;max-height:620px;overflow:auto}
+.c-com{color:light-dark(#6b737a,#8b949b)}.c-kw{color:light-dark(#9b1c75,#f08bd2)}.c-str{color:light-dark(#0d7a3a,#7fd99a)}.c-num{color:light-dark(#0b5bb5,#8fc2ff)}.c-pp{color:light-dark(#a05a00,#f0b866)}
+.fwnote{color:var(--mute);font-size:15px;max-width:78ch}
+</style>
+<section class="wrap tabs" aria-label="Remote access and firmware">
+  <div class="tablist" role="tablist">
+    <button role="tab" id="t-web" aria-controls="p-web" aria-selected="true">Web app</button>
+    <button role="tab" id="t-con" aria-controls="p-con" aria-selected="false">Serial console</button>
+    <button role="tab" id="t-fw" aria-controls="p-fw" aria-selected="false">Firmware (C++)</button>
+  </div>
+
+  <div role="tabpanel" id="p-web" aria-labelledby="t-web">
+    <div class="app">
+      <div class="apphead"><b>Remote monitor · Nursery site</b><span id="wTime"></span></div>
+      <div class="appbody">
+        <div class="kpis">
+          <div class="kpi" id="kFlow"><small>Flow now</small><strong></strong></div>
+          <div class="kpi" id="kVol"><small>Water today / total</small><strong></strong></div>
+          <div class="kpi" id="kWx"><small>Inputs</small><strong></strong></div>
+          <div class="kpi" id="kAlarm"><small>Alarm</small><strong></strong></div>
+        </div>
+        <div><h4>Programs in use</h4><div class="progs" id="wProgs"></div></div>
+        <div><h4>Zones</h4><div class="vgrid" id="wZones"></div></div>
+        <div class="ctrls"><label for="wPct"><b>Manual percent</b></label><input type="range" id="wPct" min="0" max="250" step="10" value="100"><output id="wPctO">100%</output></div>
+        <div class="acts" style="max-width:560px"><button class="btn" id="wAuto">Pause automatic starts</button><button class="btn" id="wClear">Clear alarm</button><button class="btn" id="wStop">Stop all</button></div>
+        <div class="logs">
+          <div><h4>Event log</h4><ul class="loglist" id="wLog"></ul></div>
+          <div><h4>Zone log</h4><ul class="loglist" id="wZlog"></ul></div>
+          <div><h4>Fault log</h4><ul class="loglist" id="wFlog"></ul></div>
+        </div>
+      </div>
+    </div>
+    <p class="fwnote">This dashboard talks to the controller only through the text protocol (STATUS, PROG, START, STOP, NEXT, BUDGET, ADISABLE, CLEAR, LOG, ZLOG, FLOG), as a remote app would over Ethernet or a cellular modem.</p>
+  </div>
+
+  <div role="tabpanel" id="p-con" aria-labelledby="t-con" hidden>
+    <div class="con">
+      <pre id="conOut" aria-live="polite"></pre>
+      <form id="conForm"><input id="conIn" autocomplete="off" spellcheck="false" placeholder="Type a command, e.g. STATUS" aria-label="Command"><button>Send</button></form>
+      <div class="quick" id="quick"></div>
+    </div>
+    <p class="fwnote">Commands: STATUS · PROG n · ZONE z · START n · STOP n|ALL · NEXT n · MAN zone secs · PUMP p secs · ENABLE n 0|1 · BUDGET pct · PPCT n pct · GPCT g pct · OPT [n [value]] · ADISABLE 0|1 · CLEAR · VOLCLR DAILY|TOTAL|ALL · LOG n · ZLOG n · FLOG n · TIME day hh:mm [daycount] · FACTORY. One JSON reply per line.</p>
+  </div>
+
+  <div role="tabpanel" id="p-fw" aria-labelledby="t-fw" hidden>
+    <p class="fwnote">Written in the style of microcontroller firmware: fixed-size arrays and no heap, a hardware abstraction layer, a once-a-second tick from the main loop, a state machine per program, CRC-checked settings in non-volatile memory and a watchdog. It builds with GCC and Clang and passes 66 unit tests. The page above runs a line-for-line JavaScript port whose output matches the C++ build; here the non-volatile memory is this browser's local storage, so changed settings survive Power cycle and a reload.</p>
+    <div class="files" id="files"></div>
+    <div class="code"><div class="codehead"><span id="fname"></span><button class="btn" id="copy">Copy</button></div><pre><code id="codeView"></code></pre></div>
+  </div>
+</section>
+
+<script>
+{
+/*__SRC__*/
+
+// ======================= JS port of config.h and model.h =======================
+const NUM_ZONES=16,NUM_PROGRAMS=28,MAX_ROWS=16,MAX_COLS=4,MAX_AUTO_STARTS=6,MAX_OPEN_ZONES=6,NUM_PUMPS=2,NUM_GROUPS=8;
+const LOG_SIZE=64,ZONE_LOG_SIZE=30,FAULT_LOG_SIZE=16,NO_START=0xFFFF,MAX_PERCENT=250,FLOW_WINDOW=10,FLOW_CONFIRM=5,LEAK_SECONDS=60;
+const SETTINGS_MAGIC=0x4D57,SETTINGS_VERSION=2,OWNER_NONE=-2,OWNER_MANUAL=-1;
+const DAYS_EVERY=0,DAYS_WEEKDAYS=1,DAYS_ODD=2,DAYS_EVEN=3,DAYS_SKIP=4;
+const METER_VOL1=0,METER_VOL10=1,METER_VOL100=2,METER_VOL1000=3,METER_ROTOR=4;
+const P_IDLE=0,P_QUEUED=1,P_RUNNING=2,P_PAUSED=3,ALARM_NONE=0,ALARM_LEAK=1,ALARM_FLOW=2;
+const OUT_PUMP1=16,OUT_PUMP2=17,OUT_ALARM_LED=18,IN_RAIN=0,IN_SUSPEND=1,IN_START=2;
+const EV=['Power up','Program start','Program end','Program stopped','Zone on','Zone off','Rain hold','Wind hold','Resumed','LEAK','FLOW STOP','Manual run','Alarm cleared','Queued','Defaults loaded','NV error','Start skipped','Low flow','High flow','Suspend','Advance','Pump on','Pump off','Auto disabled','Auto enabled','Start input'];
+const [EV_POWER_UP,EV_PROG_START,EV_PROG_END,EV_PROG_STOPPED,EV_ZONE_ON,EV_ZONE_OFF,EV_RAIN_HOLD,EV_WIND_HOLD,EV_RESUME,EV_LEAK,EV_FLOW_STOP,EV_MANUAL,EV_ALARM_CLEARED,EV_QUEUED,EV_DEFAULTS_LOADED,EV_NV_ERROR,EV_START_SKIPPED,EV_LOW_FLOW,EV_HIGH_FLOW,EV_SUSPEND,EV_ADVANCE,EV_PUMP_ON,EV_PUMP_OFF,EV_AUTO_DISABLED,EV_AUTO_ENABLED,EV_START_INPUT]=EV.map((_,i)=>i);
+class Ring{constructor(n){this.n=n;this.items=[];this.head=0;this.count=0}
+  push(x){this.items[this.head]=x;this.head=(this.head+1)%this.n;if(this.count<this.n)this.count++}
+  recent(i){return this.items[(this.head+this.n-1-i)%this.n]}
+  add(c,code,arg){this.push({day:c.day,minute:c.minute,second:c.second,code,arg})}}
+
+// ======================= settings.cpp =======================
+// In the browser the block is stored as JSON text; the CRC covers every field except crc.
+function crc16(bytes){let crc=0xFFFF;for(const b of bytes){crc^=b<<8;for(let i=0;i<8;i++)crc=(crc&0x8000)?((crc<<1)^0x1021)&0xFFFF:(crc<<1)&0xFFFF}return crc}
+const enc=new TextEncoder();
+function blockCrc(s){const {crc,...rest}=s;return crc16(enc.encode(JSON.stringify(rest)))}
+function settingsSeal(s){s.magic=SETTINGS_MAGIC;s.version=SETTINGS_VERSION;s.crc=blockCrc(s)}
+function settingsValid(s){return !!s&&s.magic===SETTINGS_MAGIC&&s.version===SETTINGS_VERSION&&s.crc===blockCrc(s)}
+function loadSettings(hal){const raw=hal.nvRead();if(raw==null)return null;let s;try{s=JSON.parse(raw)}catch(e){return null}return settingsValid(s)?s:null}
+function saveSettings(hal,s){settingsSeal(s);return hal.nvWrite(JSON.stringify(s))}
+
+// ======================= site_defaults.cpp =======================
+function loadFactoryDefaults(){
+  const opt={programsInUse:6,rainSwitch:1,manualPercent:100,suspendMode:1,lowTankMsg:1,autoDisableKey:1,parallelPrograms:2,parallelManual:2,
+    flowMeters:1,flowTest:1,advanceOnLow:0,advanceOnHigh:0,maxFaults:3,startInputProg:0,startInputMode:0,backupPrograms:2};
+  const nominal=[670,670,670,670,670,670,920,920,920,920,920,920,200,200,500,500],group=[1,1,1,1,1,1,2,2,2,2,2,2,3,3,4,4];
+  const zones=nominal.map((n,z)=>({name:'Zone '+String(z+1).padStart(2,'0'),lowMls:Math.floor(n*6/10),highMls:Math.floor(n*14/10),group:group[z],pumps:z<12?1:2}));
+  const blank=()=>Array.from({length:MAX_ROWS},()=>Array.from({length:MAX_COLS},()=>({zone:0,seconds:0})));
+  const programs=Array.from({length:NUM_PROGRAMS},(_,p)=>({name:'Program '+String(p+1).padStart(2,'0'),enabled:false,rows:0,grid:blank(),zoneDelay:0,percent:100,
+    starts:Array(MAX_AUTO_STARTS).fill(NO_START),dayMode:DAYS_EVERY,dayMask:0,skipDays:1,cycleStart:0,cycleEnd:0,cycleGap:0,rainInhibit:false,windLimitKph:0}));
+  const fill=(pc,rows,cols,first,secs)=>{pc.rows=rows;let z=first;for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)pc.grid[r][c]={zone:z++,seconds:secs}};
+  let pc=programs[0];pc.name='Tunnels';fill(pc,3,2,1,600);pc.enabled=true;pc.starts[0]=360;pc.starts[1]=1080;pc.dayMode=DAYS_EVERY;
+  pc=programs[1];pc.name='Beds';fill(pc,2,3,7,900);pc.enabled=true;pc.starts[0]=330;pc.dayMode=DAYS_WEEKDAYS;pc.dayMask=0x15;pc.rainInhibit=true;pc.windLimitKph=30;pc.zoneDelay=5;
+  pc=programs[2];pc.name='Mist bench';fill(pc,1,2,13,120);pc.enabled=true;pc.dayMode=DAYS_EVERY;pc.cycleStart=600;pc.cycleEnd=961;pc.cycleGap=120;
+  pc=programs[3];pc.name='Containers';fill(pc,2,1,15,1200);pc.enabled=true;pc.starts[0]=420;pc.dayMode=DAYS_EVEN;pc.rainInhibit=true;
+  pc=programs[4];pc.name='Feed run';fill(pc,3,2,1,180);pc.enabled=false;pc.starts[0]=840;pc.dayMode=DAYS_SKIP;pc.skipDays=2;
+  return {magic:0,version:0,opt,autoDisabled:0,groupPercent:Array(NUM_GROUPS).fill(100),zones,programs,
+    pumps:[{primeSeconds:5},{primeSeconds:0}],meter:{type:METER_ROTOR,kFactor:10,testDelay:15,leakMls:100},crc:0}}
+
+// ======================= controller.cpp =======================
+const OPTION_NUMBERS=[6,7,8,9,10,11,20,21,28,29,30,31,32,40,41,48];
+const OPT={6:['Programs','programsInUse',1,NUM_PROGRAMS],7:['Rain switch','rainSwitch',0,1],8:['Manual percent','manualPercent',0,MAX_PERCENT],
+  9:['Suspend input','suspendMode',0,2],10:['Low tank msg','lowTankMsg',0,1],11:['Auto disable','autoDisableKey',0,1],20:['Parallel progs','parallelPrograms',0,6],
+  21:['Parallel manual','parallelManual',1,4],28:['Flow meters','flowMeters',0,1],29:['Flow test','flowTest',0,1],30:['Advance low','advanceOnLow',0,1],
+  31:['Advance high','advanceOnHigh',0,1],32:['Max faults','maxFaults',0,99],40:['Start input prog','startInputProg',0,NUM_PROGRAMS],
+  41:['Start input mode','startInputMode',0,1],48:['Back-up progs','backupPrograms',0,4]};
+const optionName=n=>OPT[n]?OPT[n][0]:null;
+class Controller{
+  constructor(hal){this.hal=hal;this.alarm=ALARM_NONE;this.lastMs=0;this.rain=false;this.windK=0;this.suspendIn=false;this.startIn=false;this.queueSeq=0;
+    this.settings=loadFactoryDefaults();this.clock={day:0,minute:0,second:0,count14:1,dayNumber:0};this.log=new Ring(LOG_SIZE);this.zoneLog=new Ring(ZONE_LOG_SIZE);this.faultLog=new Ring(FAULT_LOG_SIZE);this.resetRunState()}
+  begin(){this.log=new Ring(LOG_SIZE);this.zoneLog=new Ring(ZONE_LOG_SIZE);this.faultLog=new Ring(FAULT_LOG_SIZE);
+    this.clock={day:0,minute:360,second:0,count14:1,dayNumber:0};this.resetRunState();this.alarm=ALARM_NONE;this.lastMs=this.hal.millis();
+    this.flow.lastPulses=this.hal.flowPulses();this.log.add(this.clock,EV_POWER_UP,0);
+    const s=loadSettings(this.hal);   // blank or corrupt: fall back to factory settings
+    if(s)this.settings=s;else{this.settings=loadFactoryDefaults();this.log.add(this.clock,EV_DEFAULTS_LOADED,0);this.commit()}
+    this.driveOutputs()}
+  resetRunState(){this.zones=Array.from({length:NUM_ZONES},()=>({on:false,pending:false,remaining:0,owner:OWNER_NONE,ran:0,ml:0,startDay:0,startMinute:0}));
+    this.runs=Array.from({length:NUM_PROGRAMS},()=>({state:P_IDLE,row:0,rowStarted:false,delayLeft:0,queuedAt:0}));
+    this.pumps=Array.from({length:NUM_PUMPS},()=>({on:false,primeLeft:0,manualLeft:0}));
+    this.flow={lastPulses:0,window:Array(FLOW_WINDOW).fill(0),idx:0,mls:0,mlAcc:0,dailyL:0,totalL:0,holdOff:0,outOfRange:0,faults:0,leakTimer:0};
+    this.suspendIn=this.startIn=false;this.queueSeq=0}
+  commit(){if(!saveSettings(this.hal,this.settings))this.fault(EV_NV_ERROR,0)}
+  fault(code,arg){this.log.add(this.clock,code,arg);this.faultLog.add(this.clock,code,arg)}
+  update(){this.hal.kickWatchdog();const now=this.hal.millis();while(now-this.lastMs>=1000){this.lastMs+=1000;this.tickSecond()}}
+  tickSecond(){const c=this.clock;let nm=false;
+    if(++c.second>=60){c.second=0;nm=true;if(++c.minute>=1440){c.minute=0;c.day=(c.day+1)%7;c.count14=c.count14%14+1;c.dayNumber++;this.newDay()}}
+    this.readSensors();if(nm&&!this.settings.autoDisabled)this.checkStarts();
+    this.servicePumps();this.serviceZones();this.runPrograms();this.updatePumps();this.checkFlow();this.driveOutputs()}
+  newDay(){this.flow.dailyL=0;this.flow.faults=0}
+  readSensors(){const o=this.settings.opt,f=this.flow;this.rain=!!o.rainSwitch&&this.hal.readInput(IN_RAIN);this.windK=this.hal.windSpeedKph();
+    const pulses=this.hal.flowPulses(),delta=pulses-f.lastPulses;f.lastPulses=pulses;f.window[f.idx]=delta;f.idx=(f.idx+1)%FLOW_WINDOW;
+    let sum=0;for(const w of f.window)sum+=w;f.mls=Math.floor(sum*this.mlPerPulse()/FLOW_WINDOW);
+    const ml=delta*this.mlPerPulse();f.mlAcc+=ml;f.dailyL+=Math.floor(f.mlAcc/1000);f.totalL+=Math.floor(f.mlAcc/1000);f.mlAcc%=1000;
+    const nom=z=>Math.floor((this.settings.zones[z].lowMls+this.settings.zones[z].highMls)/2);
+    let ns=0;for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].on)ns+=nom(z);
+    if(ns>0)for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].on)this.zones[z].ml+=Math.floor(ml*nom(z)/ns);
+    const s=this.hal.readInput(IN_SUSPEND)&&o.suspendMode!==0;
+    if(s&&!this.suspendIn){this.log.add(this.clock,EV_SUSPEND,0);if(o.suspendMode===2)this.stopAll()}
+    this.suspendIn=s;
+    const st=this.hal.readInput(IN_START);
+    if(o.startInputProg>0){const p=o.startInputProg-1,edge=st&&!this.startIn,held=st&&o.startInputMode===1&&this.runs[p].state===P_IDLE;
+      if((edge||held)&&this.startProgram(p))this.log.add(this.clock,EV_START_INPUT,p+1)}
+    this.startIn=st}
+  dayMatches(pc){const c=this.clock;switch(pc.dayMode){case DAYS_EVERY:return true;case DAYS_WEEKDAYS:return (pc.dayMask&(1<<c.day))!==0;
+    case DAYS_ODD:return (c.count14&1)===1;case DAYS_EVEN:return (c.count14&1)===0;case DAYS_SKIP:return c.dayNumber%(pc.skipDays+1)===0;default:return false}}
+  checkStarts(){const m=this.clock.minute;for(let p=0;p<this.settings.opt.programsInUse&&p<NUM_PROGRAMS;p++){const pc=this.settings.programs[p];
+    if(!pc.enabled||pc.rows===0||!this.dayMatches(pc))continue;let due=false;
+    for(let s=0;s<MAX_AUTO_STARTS;s++)if(pc.starts[s]===m)due=true;
+    if(pc.cycleGap&&m>=pc.cycleStart&&m<pc.cycleEnd&&(m-pc.cycleStart)%pc.cycleGap===0)due=true;
+    if(due&&!this.startProgram(p))this.log.add(this.clock,EV_START_SKIPPED,p+1)}}
+  effectiveSeconds(p,c){if(c.zone===0||c.zone>NUM_ZONES)return 0;const g=this.settings.zones[c.zone-1].group;
+    const gp=(g>=1&&g<=NUM_GROUPS)?this.settings.groupPercent[g-1]:100;
+    const s=Math.floor(c.seconds*this.settings.opt.manualPercent*this.settings.programs[p].percent*gp/1000000);return s>0xFFFF?0xFFFF:s}
+  hasWork(p){const pc=this.settings.programs[p];for(let r=0;r<pc.rows&&r<MAX_ROWS;r++)for(let c=0;c<MAX_COLS;c++)if(this.effectiveSeconds(p,pc.grid[r][c])>0)return true;return false}
+  parallelLimit(){return this.settings.opt.parallelPrograms===0?1:this.settings.opt.parallelPrograms}
+  runningCount(){return this.runs.filter(r=>r.state===P_RUNNING||r.state===P_PAUSED).length}
+  queuedCount(){return this.runs.filter(r=>r.state===P_QUEUED).length}
+  startProgram(p){if(p>=NUM_PROGRAMS||p>=this.settings.opt.programsInUse)return false;if(this.runs[p].state!==P_IDLE)return false;if(!this.hasWork(p))return false;
+    if(this.suspendIn&&this.settings.opt.suspendMode===2)return false;
+    if(this.runningCount()>=this.parallelLimit()&&this.queuedCount()>=this.settings.opt.backupPrograms)return false;
+    Object.assign(this.runs[p],{state:P_QUEUED,row:0,rowStarted:false,delayLeft:0,queuedAt:++this.queueSeq});this.log.add(this.clock,EV_QUEUED,p+1);return true}
+  isHeld(p){const pc=this.settings.programs[p];if(pc.rainInhibit&&this.rain)return true;if(pc.windLimitKph&&this.windK>pc.windLimitKph)return true;
+    if(this.suspendIn&&this.settings.opt.suspendMode===1)return true;return false}
+  runPrograms(){
+    while(this.runningCount()<this.parallelLimit()){let next=-1;for(let p=0;p<NUM_PROGRAMS;p++)if(this.runs[p].state===P_QUEUED&&(next<0||this.runs[p].queuedAt<this.runs[next].queuedAt))next=p;
+      if(next<0)break;this.runs[next].state=P_RUNNING;this.log.add(this.clock,EV_PROG_START,next+1)}
+    for(let p=0;p<NUM_PROGRAMS;p++){const run=this.runs[p];if(run.state!==P_RUNNING&&run.state!==P_PAUSED)continue;const pc=this.settings.programs[p];
+      if(this.isHeld(p)){if(run.state===P_RUNNING){for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].owner===p&&(this.zones[z].on||this.zones[z].pending))this.holdZone(z);
+          run.state=P_PAUSED;const why=(pc.rainInhibit&&this.rain)?EV_RAIN_HOLD:(pc.windLimitKph&&this.windK>pc.windLimitKph)?EV_WIND_HOLD:EV_SUSPEND;this.log.add(this.clock,why,p+1)}continue}
+      if(run.state===P_PAUSED){run.state=P_RUNNING;this.log.add(this.clock,EV_RESUME,p+1);
+        for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].owner===p&&!this.zones[z].on&&this.zones[z].remaining>0)this.zones[z].pending=true}
+      this.stepProgram(p)}}
+  stepProgram(p){const run=this.runs[p],pc=this.settings.programs[p];
+    for(let guard=0;guard<=MAX_ROWS;guard++){
+      if(!run.rowStarted){if(run.delayLeft>0&&--run.delayLeft>0)return;if(run.row>=pc.rows){this.endProgram(p);return}
+        if(!this.startRow(p))return;if(run.rowStarted)return;continue}
+      if(this.programBusy(p))return;run.row++;run.rowStarted=false;run.delayLeft=pc.zoneDelay;if(run.delayLeft>0)return}}
+  startRow(p){const run=this.runs[p],row=this.settings.programs[p].grid[run.row];let any=false;
+    for(let c=0;c<MAX_COLS;c++){if(this.effectiveSeconds(p,row[c])===0)continue;any=true;if(this.zones[row[c].zone-1].owner!==OWNER_NONE)return false}
+    if(!any){run.row++;return true}
+    for(let c=0;c<MAX_COLS;c++){const s=this.effectiveSeconds(p,row[c]);if(s>0)this.requestZone(row[c].zone-1,s,p)}
+    run.rowStarted=true;return true}
+  programBusy(p){return this.zones.some(z=>z.owner===p)}
+  endProgram(p){this.runs[p].state=P_IDLE;this.runs[p].rowStarted=false;this.log.add(this.clock,EV_PROG_END,p+1)}
+  advanceProgram(p){if(p>=NUM_PROGRAMS||this.runs[p].state!==P_RUNNING)return false;for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].owner===p)this.finishZone(z);
+    const run=this.runs[p];run.row++;run.rowStarted=false;run.delayLeft=0;this.log.add(this.clock,EV_ADVANCE,p+1);
+    if(run.row>=this.settings.programs[p].rows)this.endProgram(p);else this.stepProgram(p);this.updatePumps();this.driveOutputs();return true}
+  stopProgram(p){if(p>=NUM_PROGRAMS)return;for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].owner===p)this.finishZone(z);
+    if(this.runs[p].state!==P_IDLE)this.log.add(this.clock,EV_PROG_STOPPED,p+1);this.runs[p].state=P_IDLE;this.runs[p].rowStarted=false;this.updatePumps();this.driveOutputs()}
+  stopAll(){for(let p=0;p<NUM_PROGRAMS;p++)this.stopProgram(p);for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].owner!==OWNER_NONE)this.finishZone(z);
+    for(const pu of this.pumps)pu.manualLeft=0;this.updatePumps();this.driveOutputs()}
+  requestZone(z,s,o){Object.assign(this.zones[z],{owner:o,remaining:s,pending:true,on:false,ran:0,ml:0})}
+  openZone(z){const zs=this.zones[z];if(zs.ran===0){zs.startDay=this.clock.day;zs.startMinute=this.clock.minute}zs.on=true;zs.pending=false;
+    this.flow.holdOff=this.settings.meter.testDelay;this.log.add(this.clock,EV_ZONE_ON,z+1)}
+  holdZone(z){const zs=this.zones[z];if(zs.on){this.log.add(this.clock,EV_ZONE_OFF,z+1);this.flow.holdOff=this.settings.meter.testDelay}zs.on=false;zs.pending=false}
+  finishZone(z){const zs=this.zones[z];if(zs.on){this.log.add(this.clock,EV_ZONE_OFF,z+1);this.flow.holdOff=this.settings.meter.testDelay}
+    if(zs.ran>0)this.zoneLog.push({zone:z+1,program:zs.owner>=0?zs.owner+1:0,day:zs.startDay,minute:zs.startMinute,seconds:zs.ran,litres:Math.floor(zs.ml/1000)});
+    Object.assign(zs,{on:false,pending:false,remaining:0,ran:0,ml:0,owner:OWNER_NONE})}
+  serviceZones(){for(let z=0;z<NUM_ZONES;z++){const zs=this.zones[z];if(!zs.on)continue;if(zs.remaining>0)zs.remaining--;zs.ran++;if(zs.remaining===0)this.finishZone(z)}}
+  manualZone(z,s){if(z>=NUM_ZONES||s===0)return false;const zs=this.zones[z];if(zs.owner===OWNER_MANUAL){zs.remaining=s;return true}
+    if(zs.owner!==OWNER_NONE)return false;if(this.openCount()+this.pendingCount()>=MAX_OPEN_ZONES)return false;
+    if(this.runningCount()>0){const manual=this.zones.filter(x=>x.owner===OWNER_MANUAL).length,limit=this.settings.opt.parallelManual===0?1:this.settings.opt.parallelManual;if(manual>=limit)return false}
+    this.requestZone(z,s,OWNER_MANUAL);this.log.add(this.clock,EV_MANUAL,z+1);this.updatePumps();this.driveOutputs();return true}
+  openCount(){return this.zones.filter(z=>z.on).length}
+  pendingCount(){return this.zones.filter(z=>z.pending).length}
+  startPump(i,s){if(i>=NUM_PUMPS)return false;this.pumps[i].manualLeft=s;this.updatePumps();this.driveOutputs();return true}
+  servicePumps(){for(const pu of this.pumps){if(pu.on&&pu.primeLeft>0)pu.primeLeft--;if(pu.manualLeft>0)pu.manualLeft--}}
+  pumpsReady(z){for(let i=0;i<NUM_PUMPS;i++)if((this.settings.zones[z].pumps&(1<<i))&&(!this.pumps[i].on||this.pumps[i].primeLeft>0))return false;return true}
+  updatePumps(){for(let i=0;i<NUM_PUMPS;i++){const pu=this.pumps[i];let need=pu.manualLeft>0;
+      for(let z=0;z<NUM_ZONES;z++)if((this.zones[z].on||this.zones[z].pending)&&(this.settings.zones[z].pumps&(1<<i)))need=true;
+      if(need&&!pu.on){pu.on=true;pu.primeLeft=this.settings.pumps[i].primeSeconds;this.log.add(this.clock,EV_PUMP_ON,i+1)}
+      else if(!need&&pu.on){pu.on=false;pu.primeLeft=0;this.log.add(this.clock,EV_PUMP_OFF,i+1)}}
+    for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].pending&&this.openCount()<MAX_OPEN_ZONES&&this.pumpsReady(z))this.openZone(z)}
+  mlPerPulse(){switch(this.settings.meter.type){case METER_VOL1:return 1000;case METER_VOL10:return 10000;case METER_VOL100:return 100000;case METER_VOL1000:return 1000000;
+    default:return Math.floor(1000/(this.settings.meter.kFactor||1))}}
+  expectedLowMls(){let s=0;this.zones.forEach((z,i)=>{if(z.on)s+=this.settings.zones[i].lowMls});return s}
+  expectedHighMls(){let s=0;this.zones.forEach((z,i)=>{if(z.on)s+=this.settings.zones[i].highMls});return s}
+  checkFlow(){const o=this.settings.opt,f=this.flow;
+    if(!o.flowMeters){f.leakTimer=0;f.outOfRange=0;return}
+    if(this.openCount()===0){f.outOfRange=0;f.leakTimer=f.mls>this.settings.meter.leakMls?f.leakTimer+1:0;
+      if(f.leakTimer===LEAK_SECONDS){if(this.alarm===ALARM_NONE)this.alarm=ALARM_LEAK;this.fault(EV_LEAK,Math.floor(f.mls/10))}return}
+    f.leakTimer=0;if(f.holdOff>0){f.holdOff--;f.outOfRange=0;return}
+    if(!o.flowTest)return;const low=f.mls<this.expectedLowMls(),high=f.mls>this.expectedHighMls();
+    if(!low&&!high){f.outOfRange=0;return}
+    if(++f.outOfRange<FLOW_CONFIRM)return;f.outOfRange=0;f.faults++;this.fault(low?EV_LOW_FLOW:EV_HIGH_FLOW,Math.floor(f.mls/10));
+    f.holdOff=this.settings.meter.testDelay;
+    if(o.maxFaults&&f.faults>=o.maxFaults){this.alarm=ALARM_FLOW;this.fault(EV_FLOW_STOP,f.faults);this.stopAll();return}
+    if((low&&o.advanceOnLow)||(high&&o.advanceOnHigh))for(let p=0;p<NUM_PROGRAMS;p++){if(this.zones.some(z=>z.on&&z.owner===p))this.advanceProgram(p)}}
+  clearAlarm(){if(this.alarm!==ALARM_NONE)this.log.add(this.clock,EV_ALARM_CLEARED,0);this.alarm=ALARM_NONE;this.flow.faults=0;this.flow.leakTimer=0;this.flow.outOfRange=0;this.driveOutputs()}
+  clearVolume(d,t){if(d)this.flow.dailyL=0;if(t)this.flow.totalL=0}
+  setManualPercent(p){this.settings.opt.manualPercent=p>MAX_PERCENT?MAX_PERCENT:p;this.commit()}
+  setProgramPercent(p,v){if(p>=NUM_PROGRAMS)return false;this.settings.programs[p].percent=v>MAX_PERCENT?MAX_PERCENT:v;this.commit();return true}
+  setGroupPercent(g,v){if(g<1||g>NUM_GROUPS)return false;this.settings.groupPercent[g-1]=v>MAX_PERCENT?MAX_PERCENT:v;this.commit();return true}
+  setProgramEnabled(p,on){if(p>=NUM_PROGRAMS)return false;this.settings.programs[p].enabled=on;this.commit();return true}
+  setAutoDisabled(on){if(!this.settings.opt.autoDisableKey)return false;if(!!this.settings.autoDisabled===on)return true;
+    this.settings.autoDisabled=on?1:0;this.log.add(this.clock,on?EV_AUTO_DISABLED:EV_AUTO_ENABLED,0);this.commit();return true}
+  getOption(n){const d=OPT[n];if(!d)return null;return {value:this.settings.opt[d[1]],min:d[2],max:d[3]}}
+  setOption(n,v){const d=OPT[n];if(!d||v<d[2]||v>d[3])return false;if(n===8){this.setManualPercent(v);return true}this.settings.opt[d[1]]=v;this.commit();return true}
+  factoryReset(){this.stopAll();this.settings=loadFactoryDefaults();this.log.add(this.clock,EV_DEFAULTS_LOADED,0);this.commit()}
+  setClock(d,m){this.clock.day=d%7;this.clock.minute=m%1440;this.clock.second=0}
+  setCount14(c){if(c>=1&&c<=14)this.clock.count14=c}
+  rainActive(){return this.rain}
+  suspendActive(){return this.suspendIn&&this.settings.opt.suspendMode!==0}
+  driveOutputs(){this.zones.forEach((z,i)=>this.hal.setOutput(i,z.on));this.hal.setOutput(OUT_PUMP1,this.pumps[0].on);this.hal.setOutput(OUT_PUMP2,this.pumps[1].on);
+    this.hal.setOutput(OUT_ALARM_LED,this.alarm!==ALARM_NONE)}
+}
+
+// ======================= comms.cpp =======================
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],STATE_CH='IQRP',DAY_MODES=['every','weekdays','odd','even','skip'];
+const pad=n=>String(n).padStart(2,'0');
+const fmtTime=c=>`${DAYS[c.day%7]} ${pad(Math.floor(c.minute/60))}:${pad(c.minute%60)}:${pad(c.second)}`;
+const lps=m=>`${Math.floor(m/1000)}.${pad(Math.floor((m%1000)/10))}`;
+const alarmName=a=>a===ALARM_LEAK?'leak':a===ALARM_FLOW?'flow_stop':'none';
+const hhmm=m=>pad(Math.floor(m/60))+':'+pad(m%60);
+class Comms{constructor(c){this.c=c}
+  handleLine(line){const k=this.c,buf=line.slice(0,63).toUpperCase(),t=buf.trim().split(/ +/),cmd=t[0]||'';
+    const word=i=>{const w=t[i];if(!w)return null;const m=/^(\d+)(?::.*)?$/.exec(w);return m?parseInt(m[1],10):null};
+    const a=word(1),b=word(2),has1=a!==null,has2=b!==null,ok=g=>`{"ok":${g?'true':'false'}}`;
+    if(!cmd)return '{"err":"empty"}';
+    if(cmd==='STATUS')return this.status();
+    if(cmd==='PROG'&&has1&&a>=1&&a<=NUM_PROGRAMS)return this.program(a-1);
+    if(cmd==='ZONE'&&has1&&a>=1&&a<=NUM_ZONES)return this.zone(a-1);
+    if(cmd==='START'&&has1&&a>=1&&a<=NUM_PROGRAMS)return `{"ok":${k.startProgram(a-1)?'true':'false'},"prog":${a}}`;
+    if(cmd==='STOP'&&t[1]){if(t[1]==='ALL'){k.stopAll();return '{"ok":true,"stopped":"all"}'}
+      if(has1&&a>=1&&a<=NUM_PROGRAMS){k.stopProgram(a-1);return `{"ok":true,"stopped":${a}}`}}
+    if(cmd==='NEXT'&&has1&&a>=1&&a<=NUM_PROGRAMS)return ok(k.advanceProgram(a-1));
+    if(cmd==='MAN'&&has1&&has2&&a>=1&&a<=NUM_ZONES&&b<=0xFFFF)return `{"ok":${k.manualZone(a-1,b)?'true':'false'},"zone":${a},"secs":${b}}`;
+    if(cmd==='PUMP'&&has1&&has2&&a>=1&&a<=NUM_PUMPS&&b<=0xFFFF)return ok(k.startPump(a-1,b));
+    if(cmd==='ENABLE'&&has1&&has2&&a>=1&&a<=NUM_PROGRAMS&&b<=1){k.setProgramEnabled(a-1,b===1);return `{"ok":true,"prog":${a},"enabled":${b}}`}
+    if(cmd==='BUDGET'&&has1){k.setManualPercent(Math.min(a,MAX_PERCENT));return `{"ok":true,"manual_pct":${k.settings.opt.manualPercent}}`}
+    if(cmd==='PPCT'&&has1&&has2&&a>=1&&a<=NUM_PROGRAMS){k.setProgramPercent(a-1,Math.min(b,MAX_PERCENT));return `{"ok":true,"prog":${a},"pct":${k.settings.programs[a-1].percent}}`}
+    if(cmd==='GPCT'&&has1&&has2&&a>=1&&a<=NUM_GROUPS){k.setGroupPercent(a,Math.min(b,MAX_PERCENT));return `{"ok":true,"group":${a},"pct":${k.settings.groupPercent[a-1]}}`}
+    if(cmd==='OPT'){if(!has1)return this.options();if(has2&&!k.setOption(a,b))return '{"err":"bad option or value"}';if(a<=255&&k.getOption(a))return this.option(a)}
+    if(cmd==='ADISABLE'&&has1&&a<=1)return ok(k.setAutoDisabled(a===1));
+    if(cmd==='CLEAR'){k.clearAlarm();return ok(true)}
+    if(cmd==='VOLCLR'&&t[1]){const d=t[1]==='DAILY'||t[1]==='ALL',tt=t[1]==='TOTAL'||t[1]==='ALL';if(d||tt){k.clearVolume(d,tt);return ok(true)}}
+    if(cmd==='FACTORY'){k.factoryReset();return ok(true)}
+    if(cmd==='LOG')return this.events(false,has1?Math.min(a,10):5);
+    if(cmd==='FLOG')return this.events(true,has1?Math.min(a,10):5);
+    if(cmd==='ZLOG')return this.zoneLogR(has1?Math.min(a,10):5);
+    if(cmd==='TIME'){const m=/^(\d+):(\d+)$/.exec(t[2]||'');if(has1&&m&&a>=1&&a<=7&&+m[1]<24&&+m[2]<60){k.setClock(a-1,+m[1]*60+ +m[2]);const c14=word(3);if(c14!==null)k.setCount14(c14);return ok(true)}}
+    return '{"err":"bad command"}'}
+  status(){const k=this.c,zs=k.zones.map(s=>s.on?'1':s.pending?'p':(s.owner!==OWNER_NONE&&s.remaining)?'h':'0').join('');
+    const ps=k.runs.slice(0,k.settings.opt.programsInUse).map(r=>STATE_CH[r.state]).join(''),pu=k.pumps.map(p=>p.on?'1':'0').join('');
+    return `{"time":"${fmtTime(k.clock)}","c14":${k.clock.count14},"auto":${k.settings.autoDisabled?0:1},"manual_pct":${k.settings.opt.manualPercent},"rain":${k.rainActive()?1:0},"wind":${k.windK},"suspend":${k.suspendActive()?1:0},`+
+      `"flow":${lps(k.flow.mls)},"low":${lps(k.expectedLowMls())},"high":${lps(k.expectedHighMls())},"daily":${k.flow.dailyL},"total":${k.flow.totalL},"pumps":"${pu}","alarm":"${alarmName(k.alarm)}",`+
+      `"faults":${k.flow.faults},"zones":"${zs}","progs":"${ps}"}`}
+  program(p){const pc=this.c.settings.programs[p],run=this.c.runs[p];
+    const grid=pc.grid.slice(0,pc.rows).map(r=>'['+r.filter(c=>c.zone).map(c=>`[${c.zone},${c.seconds}]`).join(',')+']').join(',');
+    const starts=pc.starts.filter(s=>s!==NO_START).map(s=>`"${hhmm(s)}"`).join(',');
+    const cyc=pc.cycleGap?`{"from":"${hhmm(pc.cycleStart)}","to":"${hhmm(pc.cycleEnd)}","every":${pc.cycleGap}}`:'null';
+    return `{"prog":${p+1},"name":"${pc.name}","enabled":${pc.enabled?1:0},"percent":${pc.percent},"rows":${pc.rows},"grid":[${grid}],"delay":${pc.zoneDelay},"starts":[${starts}],`+
+      `"days":{"mode":"${DAY_MODES[pc.dayMode]||'?'}","mask":${pc.dayMask},"skip":${pc.skipDays}},"cycle":${cyc},"rain_inhibit":${pc.rainInhibit?1:0},"wind_limit":${pc.windLimitKph},"state":"${STATE_CH[run.state]}","row":${run.row+1}}`}
+  zone(z){const zc=this.c.settings.zones[z],s=this.c.zones[z],st=s.on?'on':s.pending?'waiting':(s.owner!==OWNER_NONE&&s.remaining)?'held':'off';
+    return `{"zone":${z+1},"name":"${zc.name}","low":${lps(zc.lowMls)},"high":${lps(zc.highMls)},"group":${zc.group},"pumps":"${zc.pumps&1?1:0}${zc.pumps&2?1:0}","state":"${st}","remaining":${s.remaining}}`}
+  option(n){const o=this.c.getOption(n);return `{"opt":${n},"name":"${optionName(n)}","value":${o.value},"min":${o.min},"max":${o.max}}`}
+  options(){return '{"opts":['+OPTION_NUMBERS.map(n=>`[${n},${this.c.getOption(n).value}]`).join(',')+']}'}
+  events(f,n){const L=f?this.c.faultLog:this.c.log;n=Math.min(n,L.count);const out=[];
+    for(let i=0;i<n;i++){const e=L.recent(i);out.push(`{"t":"${fmtTime(e)}","ev":"${EV[e.code]}","arg":${e.arg}}`)}return `{"${f?'faults':'log'}":[${out.join(',')}]}`}
+  zoneLogR(n){const L=this.c.zoneLog;n=Math.min(n,L.count);const out=[];
+    for(let i=0;i<n;i++){const r=L.recent(i);out.push(`{"zone":${r.zone},"prog":${r.program},"start":"${DAYS[r.day%7]} ${hhmm(r.minute)}","secs":${r.seconds},"litres":${r.litres}}`)}
+    return `{"zones":[${out.join(',')}]}`}
+}
+
+// ======================= simulated board (sim_hal.h) =======================
+// Non-volatile memory is this browser's local storage, so saved settings survive a reload or a power cycle.
+const NV_KEY='mw16-settings-v2';
+class SimHal{constructor(){this.ms=0;this.out=Array(19).fill(false);this.inp=[false,false,false];this.wind=8;this.extraMls=0;this.flowScalePct=100;
+    this.ctl=null;this.mem=null;this.kicks=0;this.lastFlowMs=0;this.mlAcc=0;this.pulses=0;this.persist=true}
+  millis(){return this.ms}setOutput(i,on){this.out[i]=on}readInput(i){return !!this.inp[i]}windSpeedKph(){return this.wind}
+  trueFlowMls(){let f=0;if(this.ctl)for(let z=0;z<NUM_ZONES;z++)if(this.out[z])f+=Math.floor((this.ctl.settings.zones[z].lowMls+this.ctl.settings.zones[z].highMls)/2);
+    return Math.floor(f*this.flowScalePct/100)+this.extraMls}
+  flowPulses(){const dt=this.ms-this.lastFlowMs;this.lastFlowMs=this.ms;this.mlAcc+=Math.floor(this.trueFlowMls()*dt/1000);
+    const per=this.ctl?this.ctl.mlPerPulse():1000;this.pulses+=Math.floor(this.mlAcc/per);this.mlAcc%=per;return this.pulses}
+  nvRead(){if(this.persist)try{const s=localStorage.getItem(NV_KEY);if(s!=null)return s}catch(e){}return this.mem}
+  nvWrite(s){this.mem=s;if(this.persist)try{localStorage.setItem(NV_KEY,s)}catch(e){}return true}
+  kickWatchdog(){this.kicks++}}
+window.mwSim={Controller,Comms,SimHal};   // used by the automated check against the C++ build
+
+let hal=new SimHal(),ctl,comms;
+function boot(){const keep={inp:hal.inp,wind:hal.wind,extraMls:hal.extraMls,flowScalePct:hal.flowScalePct};
+  hal=new SimHal();Object.assign(hal,keep);ctl=new Controller(hal);hal.ctl=ctl;comms=new Comms(ctl);ctl.begin();
+  ctl.setClock(0,5*60+58);ctl.setCount14(1);for(let i=0;i<60*4;i++){hal.ms+=1000;ctl.update()}}   // open mid-use: Monday 06:02, Tunnels running
+boot();
+
+// ======================= front panel =======================
+const $=id=>document.getElementById(id);
+const cv=$('lcd'),g=cv.getContext('2d');
+const W=520,H=290,ROWS=10,LH=28,TOP=5,LEFT=10,FS=26,BG='#aebd7c',FG='#1d2612',DIM='#a5b475';
+let CW=11.5;
+const mmss=s=>pad(Math.floor(s/60))+':'+pad(s%60);
+const STN=['IDLE','QUEUED','RUNNING','PAUSED'];
+const pname=p=>`P${pad(p+1)} ${ctl.settings.programs[p].name.toUpperCase()}`;
+let msg='',msgT=0;
+function flash(m){msg=m;msgT=performance.now()+1700}
+// maxWidth squeezes a line that would overflow, so the layout holds whichever font loads
+function txt(r,s,inv){const y=TOP+r*LH;if(inv){g.fillStyle=FG;g.fillRect(LEFT-5,y,W-2*LEFT+10,LH);g.fillStyle=BG}else g.fillStyle=FG;g.fillText(s,LEFT,y+LH-6,W-2*LEFT)}
+function rtxt(r,s,inv){g.fillStyle=inv?BG:FG;g.textAlign='right';g.fillText(s,W-LEFT,TOP+r*LH+LH-6);g.textAlign='left'}
+function title(s,right){txt(0,s,true);if(right)rtxt(0,right,true)}
+
+// Screens are objects with draw() and key(k). MENU pops the stack.
+const stack=[];
+const push=s=>{stack.push(s);if(s.enter)s.enter()};
+const pop=()=>{if(stack.length>1){const s=stack.pop();if(s.leave)s.leave()}};
+const top=()=>stack[stack.length-1];
+const unwind=n=>{while(stack.length>n){const s=stack.pop();if(s.leave)s.leave()}};   // leaving discards unsaved edits
+
+function timeScreen(){return{name:'time',
+  draw(){const c=ctl,clk=fmtTime(c.clock).toUpperCase();const pumps=c.pumps.map((p,i)=>p.on?(p.primeLeft?`P${i+1}~`:`P${i+1}`):'').filter(Boolean).join(' ');
+    title(`${clk} D${pad(c.clock.count14)}`,pumps);
+    const banner=c.alarm===ALARM_FLOW?'! FLOW FAULT STOP - CLEAR IN LOG':c.alarm===ALARM_LEAK?'! LEAK ALARM - CLEAR IN LOG':
+      c.suspendActive()?(c.settings.opt.lowTankMsg?'LOW TANK - PROGRAMS SUSPENDED':'PROGRAMS SUSPENDED'):c.settings.autoDisabled?'AUTO DISABLED':c.rainActive()?'RAIN':'';
+    if(banner)txt(1,banner,!!c.alarm);
+    const act=[];c.zones.forEach((z,i)=>{if(z.owner===OWNER_NONE)return;const who=z.owner>=0?`P${pad(z.owner+1)}`:'MAN';
+      act.push(`Z${pad(i+1)} ${who} ${z.on?mmss(z.remaining):z.pending?'PRIME':'HELD '}`)});
+    for(let i=0;i<6;i+=2){if(!act[i])break;txt(2+i/2,act[i].padEnd(19)+(act[i+1]||''))}
+    if(!act.length)txt(2,'NO ZONES RUNNING');
+    const q=c.runs.map((r,i)=>r.state===P_QUEUED?`P${pad(i+1)}`:null).filter(Boolean),ps=c.runs.map((r,i)=>r.state===P_PAUSED?`P${pad(i+1)}`:null).filter(Boolean);
+    if(q.length||ps.length)txt(5,(q.length?'WAIT '+q.join(' ')+'  ':'')+(ps.length?'HELD '+ps.join(' '):''));
+    txt(6,`FLOW ${lps(c.flow.mls)} L/S  BAND ${lps(c.expectedLowMls())}-${lps(c.expectedHighMls())}`);
+    txt(7,`TODAY ${c.flow.dailyL} L   MAN ${c.settings.opt.manualPercent}%`);
+    txt(8,`WIND ${c.windK} KM/H  FAULTS ${c.flow.faults}`);
+    txt(9,'MENU  START  STOP  AUTO DIS  > NEXT')},
+  key(k){if(k==='menu'||k==='ok')push(mainMenu());else if(k==='right'){const p=ctl.runs.findIndex(r=>r.state===P_RUNNING);flash(p>=0&&ctl.advanceProgram(p)?`P${pad(p+1)} NEXT ROW`:'NOTHING TO ADVANCE')}
+    else if(k==='auto'){const on=!ctl.settings.autoDisabled;flash(ctl.setAutoDisabled(on)?(on?'AUTO STARTS DISABLED':'AUTO STARTS ENABLED'):'OPTION 11 IS OFF')}}}}
+
+// A list of items; digits jump to an item by number.
+function listScreen(t,items,opts={}){let sel=0,topRow=0,typed='';return{
+  draw(){const its=items();title(t,opts.right?opts.right():'');const rows=8;sel=Math.min(sel,its.length-1);
+    if(sel<topRow)topRow=sel;if(sel>=topRow+rows)topRow=sel-rows+1;
+    for(let i=0;i<rows&&topRow+i<its.length;i++){const it=its[topRow+i],on=topRow+i===sel;txt(1+i,(on?'>':' ')+it.label,on);if(it.right)rtxt(1+i,it.right,on)}
+    txt(9,opts.hint||'OK SELECT  MENU BACK')},
+  key(k){const its=items();if(k==='up')sel=(sel+its.length-1)%its.length;else if(k==='down')sel=(sel+1)%its.length;
+    else if(/^\d$/.test(k)){typed=(typed+k).slice(-2);const n=parseInt(typed,10)-1;if(n>=0&&n<its.length)sel=n}
+    else if(k==='ok'&&its[sel]&&its[sel].go){typed='';const r=its[sel].go();if(r)push(r)}
+    else if(opts.key)opts.key(k,sel)}}}
+
+// Field editor. Edits a draft; OK saves, MENU discards. Digits type a value.
+// kinds: num, bool, enum (labels), time (minutes, or NO_START), mmss (seconds), lps (mL/s shown as L/s), mask (weekdays: digits 1-7 toggle)
+function fieldScreen(t,fields,save,opts={}){let sel=0,topRow=0,buf='',snap;return{
+  enter(){snap=JSON.stringify(ctl.settings)},
+  leave(){if(snap!==null){ctl.settings=JSON.parse(snap);hal.ctl=ctl}},
+  draw(){const fs=fields();title(t,opts.right?opts.right():'');const rows=8;if(sel<topRow)topRow=sel;if(sel>=topRow+rows)topRow=sel-rows+1;
+    for(let i=0;i<rows&&topRow+i<fs.length;i++){const f=fs[topRow+i],on=topRow+i===sel;txt(1+i,(on?'>':' ')+f.label,on);rtxt(1+i,on&&buf?buf+'_':show(f),on)}
+    txt(9,opts.hint||'<> CHANGE  0-9 TYPE  OK SAVE')},
+  key(k){const fs=fields(),f=fs[sel];
+    if(k==='up'){buf='';sel=(sel+fs.length-1)%fs.length}else if(k==='down'){buf='';sel=(sel+1)%fs.length}
+    else if(k==='left'||k==='right'){buf='';step(f,k==='right'?1:-1)}
+    else if(/^\d$/.test(k)){if(f.kind==='mask'){const d=+k;if(d>=1&&d<=7)f.set(f.get()^(1<<(d-1)))}else{buf+=k;const nb=typedValue(f,buf);if(nb!==undefined)buf=nb;if(buf.length>6)buf=''}}
+    else if(k==='auto'&&opts.setAll){opts.setAll(sel)}
+    else if(k==='ok'){buf='';const r=save();if(r===false)return;snap=null;ctl.commit();flash(typeof r==='string'?r:'SAVED');pop()}}}}
+function show(f){const v=f.get();switch(f.kind){case 'bool':return v?'YES':'NO';case 'enum':return f.labels[v]||'?';
+  case 'time':return v===NO_START?'--:--':hhmm(v);case 'mmss':return mmss(v);case 'lps':return lps(v)+' L/S';
+  case 'mask':return 'MTWTFSS'.split('').map((d,i)=>v&(1<<i)?d:'-').join('');default:return String(v)+(f.unit||'')}}
+function step(f,d){let v=f.get();if(f.kind==='bool')v=v?0:1;else if(f.kind==='enum')v=(v+d+f.labels.length)%f.labels.length;
+  else if(f.kind==='time'){if(v===NO_START)v=d>0?0:1440-(f.step||5);else{v+=d*(f.step||5);if(v<0||v>=1440)v=NO_START}}
+  else if(f.kind==='mask')return;else{v+=d*(f.step||1);v=Math.max(f.min??0,Math.min(f.max??65535,v))}f.set(f.kind==='bool'?!!v:v)}
+function typedValue(f,b){if(f.kind==='time'){if(b.length===4){const h=+b.slice(0,2),m=+b.slice(2);if(h<24&&m<60)f.set(h*60+m)}}
+  else if(f.kind==='mmss'){if(b.length===4)f.set(Math.min(f.max??65535,+b.slice(0,2)*60+ +b.slice(2)))}
+  else if(f.kind==='lps'){f.set(Math.min(f.max??999999,+b*10))}
+  else if(f.kind==='num'){const v=+b;if(v<=(f.max??65535))f.set(Math.max(f.min??0,v));else{const nb=b.slice(-1);f.set(Math.max(f.min??0,Math.min(f.max??65535,+nb)));return nb}}}   // too big: start again from the last digit
+const F=(label,get,set,kind='num',x={})=>Object.assign({label,get,set,kind},x);
+
+function mainMenu(){return listScreen('MAIN MENU',()=>[
+  {label:'CLOCK',go:clockScreen},{label:'AUTO START',go:()=>progList('AUTO START',autoStartScreen)},{label:'EDIT PROGRAMS',go:()=>progList('EDIT PROGRAMS',progMenu)},
+  {label:'ZONE INFO',go:zoneList},{label:'PUMP CONFIG',go:pumpScreen},{label:'LOG',go:logMenu},{label:'OPTIONS',go:optionsMenu},
+  {label:'FLOW VOLUME',go:flowScreen},{label:'MANUAL PERCENT',go:manualPctScreen},{label:'PROG PERCENT',go:()=>progList('PROG PERCENT',progPctScreen)},{label:'GROUP PERCENT',go:groupPctScreen}])}
+function clockScreen(){const c={day:ctl.clock.day,minute:ctl.clock.minute,c14:ctl.clock.count14};
+  return fieldScreen('CLOCK',()=>[F('DAY',()=>c.day,v=>c.day=v,'enum',{labels:['MON','TUE','WED','THU','FRI','SAT','SUN']}),F('TIME',()=>c.minute,v=>c.minute=v===NO_START?0:v,'time',{step:1}),
+    F('14-DAY COUNT',()=>c.c14,v=>c.c14=v,'num',{min:1,max:14})],()=>{ctl.setClock(c.day,c.minute);ctl.setCount14(c.c14)})}
+function progList(t,next){return listScreen(t,()=>Array.from({length:ctl.settings.opt.programsInUse},(_,p)=>({label:pname(p),right:ctl.settings.programs[p].enabled?'':'OFF',go:()=>next(p)})))}
+function autoStartScreen(p){const pc=()=>ctl.settings.programs[p];
+  return fieldScreen(`AUTO START P${pad(p+1)}`,()=>{const f=[F('AUTO ON',()=>pc().enabled,v=>pc().enabled=!!v,'bool')];
+    for(let i=0;i<MAX_AUTO_STARTS;i++)f.push(F(`START ${i+1}`,()=>pc().starts[i],v=>pc().starts[i]=v,'time'));
+    f.push(F('DAYS',()=>pc().dayMode,v=>pc().dayMode=v,'enum',{labels:['EVERY DAY','WEEKDAYS','ODD DAYS','EVEN DAYS','SKIP DAYS']}),
+      F('WEEKDAYS 1-7',()=>pc().dayMask,v=>pc().dayMask=v,'mask'),F('SKIP DAYS',()=>pc().skipDays,v=>pc().skipDays=v,'num',{min:1,max:32}),
+      F('CYCLE FROM',()=>pc().cycleStart,v=>pc().cycleStart=v===NO_START?0:v,'time'),F('CYCLE TO',()=>pc().cycleEnd,v=>pc().cycleEnd=v===NO_START?0:v,'time'),
+      F('CYCLE EVERY',()=>pc().cycleGap,v=>pc().cycleGap=v,'num',{min:0,max:720,step:5,unit:' MIN'}));return f},()=>true)}
+function progMenu(p){return listScreen(pname(p),()=>[{label:'EDIT GRID',go:()=>gridScreen(p)},{label:'SETTINGS',go:()=>progSettings(p)}])}
+function progSettings(p){const pc=()=>ctl.settings.programs[p];
+  return fieldScreen(`SETTINGS P${pad(p+1)}`,()=>[F('ROWS',()=>pc().rows,v=>pc().rows=v,'num',{min:0,max:MAX_ROWS}),F('ZONE DELAY',()=>pc().zoneDelay,v=>pc().zoneDelay=v,'num',{min:0,max:255,unit:' S'}),
+    F('RAIN HOLD',()=>pc().rainInhibit,v=>pc().rainInhibit=!!v,'bool'),F('WIND LIMIT',()=>pc().windLimitKph,v=>pc().windLimitKph=v,'num',{min:0,max:120,unit:' KM/H'})],()=>true)}
+function gridScreen(p){let r=0,c=0,top=0;return{
+  draw(){const pc=ctl.settings.programs[p];title(`GRID P${pad(p+1)}`,`${pc.rows} ROWS`);const rows=8;if(r<top)top=r;if(r>=top+rows)top=r-rows+1;
+    for(let i=0;i<rows&&top+i<Math.max(pc.rows,1);i++){const rr=top+i;let s=pad(rr+1)+' ';
+      for(let k=0;k<MAX_COLS;k++){const cell=pc.grid[rr][k];const txtc=cell.zone?`Z${pad(cell.zone)} ${mmss(cell.seconds)}`:'--- --:--';s+=(rr===r&&k===c?'>':' ')+txtc}
+      txt(1+i,s,rr===r)}
+    if(!pc.rows)txt(1,'NO ROWS: SET ROWS IN SETTINGS');txt(9,'ARROWS MOVE  OK EDIT CELL')},
+  key(k){const pc=ctl.settings.programs[p];if(k==='up')r=Math.max(0,r-1);else if(k==='down')r=Math.min(Math.max(pc.rows-1,0),r+1);
+    else if(k==='left')c=Math.max(0,c-1);else if(k==='right')c=Math.min(MAX_COLS-1,c+1);else if(k==='ok'&&pc.rows)push(cellScreen(p,r,c))}}}
+function cellScreen(p,r,c){const cell=()=>ctl.settings.programs[p].grid[r][c];
+  return fieldScreen(`P${pad(p+1)} ROW ${r+1} COL ${c+1}`,()=>[F('ZONE',()=>cell().zone,v=>cell().zone=v,'num',{min:0,max:NUM_ZONES}),F('RUN TIME',()=>cell().seconds,v=>cell().seconds=v,'mmss',{step:30,max:65535})],
+    ()=>true,{hint:'AUTO DIS = SET ALL ROWS  OK SAVE',setAll:()=>{const pc=ctl.settings.programs[p];for(let i=0;i<pc.rows;i++)if(pc.grid[i][c].zone)pc.grid[i][c].seconds=cell().seconds;flash('TIME SET ON ALL ROWS')}})}
+function zoneList(){return listScreen('ZONE INFO',()=>ctl.settings.zones.map((z,i)=>({label:`Z${pad(i+1)} ${z.name.toUpperCase()}`,right:`G${z.group}`,go:()=>zoneScreen(i)})))}
+function zoneScreen(z){const zc=()=>ctl.settings.zones[z];
+  return fieldScreen(`ZONE CONFIG Z${pad(z+1)}`,()=>[F('FLOW LOW',()=>zc().lowMls,v=>zc().lowMls=v,'lps',{step:10,max:100000}),F('FLOW HIGH',()=>zc().highMls,v=>zc().highMls=v,'lps',{step:10,max:100000}),
+    F('GROUP',()=>zc().group,v=>zc().group=v,'num',{min:0,max:NUM_GROUPS}),F('PUMP 1',()=>zc().pumps&1,v=>zc().pumps=(zc().pumps&2)|(v?1:0),'bool'),
+    F('PUMP 2',()=>(zc().pumps&2)>>1,v=>zc().pumps=(zc().pumps&1)|(v?2:0),'bool')],()=>{if(zc().lowMls>zc().highMls){flash('LOW MUST BE <= HIGH');return false}})}
+function pumpScreen(){return fieldScreen('PUMP CONFIG',()=>[0,1].map(i=>F(`PUMP ${i+1} PRIME`,()=>ctl.settings.pumps[i].primeSeconds,v=>ctl.settings.pumps[i].primeSeconds=v,'mmss',{step:1,max:3599})),()=>true)}
+function manualPctScreen(){return fieldScreen('MANUAL PERCENT',()=>[F('ALL PROGRAMS',()=>ctl.settings.opt.manualPercent,v=>ctl.settings.opt.manualPercent=v,'num',{min:0,max:MAX_PERCENT,step:10,unit:'%'})],()=>true)}
+function progPctScreen(p){return fieldScreen(`PROG PERCENT P${pad(p+1)}`,()=>[F('PERCENT',()=>ctl.settings.programs[p].percent,v=>ctl.settings.programs[p].percent=v,'num',{min:0,max:MAX_PERCENT,step:10,unit:'%'})],()=>true)}
+function groupPctScreen(){return fieldScreen('GROUP PERCENT',()=>ctl.settings.groupPercent.map((_,i)=>F(`GROUP ${i+1}`,()=>ctl.settings.groupPercent[i],v=>ctl.settings.groupPercent[i]=v,'num',{min:0,max:MAX_PERCENT,step:10,unit:'%'})),()=>true)}
+function optionsMenu(){return listScreen('OPTIONS',()=>[{label:'STANDARD OPTIONS',go:stdOptions},{label:'FLOW METER',go:meterScreen},{label:'FACTORY RESET',go:resetScreen}])}
+function stdOptions(){return fieldScreen('STANDARD OPTIONS',()=>OPTION_NUMBERS.map(n=>{const d=OPT[n];return F(`${pad(n)} ${d[0].toUpperCase()}`,()=>ctl.settings.opt[d[1]],v=>ctl.settings.opt[d[1]]=v,'num',{min:d[2],max:d[3],step:n===8?10:1})}),()=>true)}
+function meterScreen(){const m=()=>ctl.settings.meter;
+  return fieldScreen('FLOW METER',()=>[F('TYPE',()=>m().type,v=>m().type=v,'enum',{labels:['VOL 1 L','VOL 10 L','VOL 100 L','VOL 1000 L','ROTOR']}),F('K-FACTOR',()=>m().kFactor,v=>m().kFactor=v,'num',{min:1,max:9999,unit:' P/L'}),
+    F('TEST DELAY',()=>m().testDelay,v=>m().testDelay=v,'num',{min:0,max:255,unit:' S'}),F('LEAK ABOVE',()=>m().leakMls,v=>m().leakMls=v,'lps',{step:10,max:100000})],()=>true)}
+function resetScreen(){let armed=false;return{draw(){title('FACTORY RESET');txt(2,'RESTORE FACTORY SETTINGS?');txt(3,'ALL PROGRAMS AND OPTIONS');txt(4,'WILL BE REPLACED.');txt(6,armed?'PRESS OK AGAIN TO CONFIRM':'PRESS OK TO CONTINUE',armed);txt(9,'MENU CANCELS')},
+  key(k){if(k==='ok'){if(armed){unwind(1);ctl.factoryReset();flash('DEFAULTS LOADED')}else armed=true}}}}
+function flowScreen(){return{draw(){const f=ctl.flow;title('FLOW VOLUME');txt(1,`FLOW NOW     ${lps(f.mls)} L/S`);txt(2,`EXPECTED     ${lps(ctl.expectedLowMls())}-${lps(ctl.expectedHighMls())} L/S`);
+    txt(3,`DAILY VOLUME ${f.dailyL} L`);txt(4,`TOTAL VOLUME ${f.totalL} L`);txt(5,`HOLD-OFF     ${f.holdOff} S`);txt(6,`FAULTS TODAY ${f.faults}`);txt(9,'1 CLEAR DAILY  2 CLEAR TOTAL')},
+  key(k){if(k==='1'){ctl.clearVolume(true,false);flash('DAILY CLEARED')}else if(k==='2'){ctl.clearVolume(false,true);flash('TOTAL CLEARED')}}}}
+function logMenu(){return listScreen('LOG',()=>[{label:'EVENT LOG',go:()=>logScreen('EVENT LOG',()=>ctl.log,e=>`${DAYS[e.day].toUpperCase()} ${hhmm(e.minute)}:${pad(e.second)} ${EV[e.code].toUpperCase()} ${e.arg||''}`)},
+  {label:'ZONE LOG',go:()=>logScreen('ZONE LOG',()=>ctl.zoneLog,r=>`Z${pad(r.zone)} ${r.program?'P'+pad(r.program):'MAN'} ${DAYS[r.day].toUpperCase()} ${hhmm(r.minute)} ${mmss(r.seconds)} ${r.litres}L`)},
+  {label:'FAULT LOG',go:()=>logScreen('FAULT LOG',()=>ctl.faultLog,e=>`${DAYS[e.day].toUpperCase()} ${hhmm(e.minute)}:${pad(e.second)} ${EV[e.code].toUpperCase()}`)},
+  {label:'CLEAR ALARM',go:()=>{ctl.clearAlarm();flash('ALARM CLEARED')}}])}
+function logScreen(t,L,fmt){let off=0;return{draw(){const l=L();title(t,String(l.count));off=Math.max(0,Math.min(off,l.count-8));
+    for(let i=0;i<8&&off+i<l.count;i++)txt(1+i,fmt(l.recent(off+i)));if(!l.count)txt(1,'EMPTY');txt(9,'^v SCROLL  MENU BACK')},
+  key(k){if(k==='up')off=Math.max(0,off-1);else if(k==='down')off++}}}
+function startMenu(){return listScreen('START',()=>[{label:'START PROG',go:startProg},{label:'START ZONE',go:startZone},{label:'START PUMP',go:startPumpS},{label:'STOP',go:()=>{unwind(1);ctl.stopAll();flash('ALL STOPPED')}}])}
+function startProg(){const x={p:0};return fieldScreen('START PROG',()=>[F('PROGRAM',()=>x.p+1,v=>x.p=v-1,'num',{min:1,max:ctl.settings.opt.programsInUse})],
+  ()=>ctl.startProgram(x.p)?`P${pad(x.p+1)} STARTED`:'CANNOT START')}
+function startZone(){const x={z:0,s:600};return fieldScreen('START ZONE',()=>[F('ZONE',()=>x.z+1,v=>x.z=v-1,'num',{min:1,max:NUM_ZONES}),F('RUN TIME',()=>x.s,v=>x.s=v,'mmss',{step:30,max:65535})],
+  ()=>ctl.manualZone(x.z,x.s)?`Z${pad(x.z+1)} STARTED`:'ZONE BUSY OR LIMIT')}
+function startPumpS(){const x={p:0,s:300};return fieldScreen('START PUMP',()=>[F('PUMP',()=>x.p+1,v=>x.p=v-1,'num',{min:1,max:NUM_PUMPS}),F('RUN TIME',()=>x.s,v=>x.s=v,'mmss',{step:30,max:65535})],
+  ()=>{ctl.startPump(x.p,x.s);return `PUMP ${x.p+1} STARTED`})}
+
+function draw(){g.fillStyle=BG;g.fillRect(0,0,W,H);g.fillStyle=DIM;for(let x=0;x<W;x+=4)g.fillRect(x,0,1,H);for(let y=0;y<H;y+=4)g.fillRect(0,y,W,1);
+  g.font=`${FS}px VT323, "IBM Plex Mono", monospace`;g.textBaseline='alphabetic';top().draw();
+  if(msg&&performance.now()<msgT)txt(5,'  '+msg,true)}
+function key(k){if(k==='stop'){unwind(1);ctl.stopAll();flash('ALL STOPPED')}
+  else if(k==='start'){unwind(1);push(startMenu())}
+  else if(k==='menu'){if(stack.length===1)push(mainMenu());else pop()}
+  else top().key(k);render()}
+push(timeScreen());
+$('keys').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)key(b.dataset.k)});
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select'))return;if(e.target.closest('button')&&(e.key==='Enter'||e.key===' '))return;
+  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'ok',Escape:'menu',s:'start',S:'start',x:'stop',X:'stop',a:'auto',A:'auto'}[e.key]||(/^\d$/.test(e.key)?e.key:null);
+  if(m&&!e.target.closest('button[role=tab],.files,.seg,.tog')){e.preventDefault();key(m)}});
+
+// ======================= field wiring =======================
+$('strip').innerHTML=Array.from({length:16},(_,i)=>`<div class="t" id="o${i}"><i></i>Z${i+1}<small></small></div>`).join('');
+$('relays').innerHTML=[['p1','PUMP 1'],['p2','PUMP 2'],['alm','ALARM']].map(([id,l])=>`<div class="t" id="r-${id}"><i></i>${l}<small></small></div>`).join('');
+const tog=(id,on,a,b)=>{const el=$(id);el.setAttribute('aria-pressed',on);el.textContent=on?a:b};
+$('rain').onclick=()=>{hal.inp[IN_RAIN]=!hal.inp[IN_RAIN];render()};
+$('susp').onclick=()=>{hal.inp[IN_SUSPEND]=!hal.inp[IN_SUSPEND];render()};
+$('stin').onclick=()=>{hal.inp[IN_START]=!hal.inp[IN_START];render()};
+$('wind').oninput=e=>{hal.wind=+e.target.value;render()};
+$('scale').oninput=e=>{hal.flowScalePct=+e.target.value;render()};
+$('extra').oninput=e=>{hal.extraMls=+e.target.value;render()};
+function renderWiring(){const c=ctl;
+  c.zones.forEach((z,i)=>{const el=$('o'+i);el.classList.toggle('on',z.on);el.classList.toggle('wait',z.pending);el.classList.toggle('hold',!z.on&&!z.pending&&z.owner!==OWNER_NONE);
+    el.querySelector('small').textContent=z.on?mmss(z.remaining):z.pending?'prime':z.owner!==OWNER_NONE?'held':''});
+  [['p1',hal.out[OUT_PUMP1],c.pumps[0]],['p2',hal.out[OUT_PUMP2],c.pumps[1]],['alm',hal.out[OUT_ALARM_LED],null]].forEach(([id,on,pu])=>{const el=$('r-'+id);el.classList.toggle('on',on);
+    el.querySelector('small').textContent=on?(pu&&pu.primeLeft?`prime ${pu.primeLeft}s`:'ON'):''});
+  tog('rain',hal.inp[IN_RAIN],'Wet','Dry');$('rainO').textContent=hal.inp[IN_RAIN]?'closed':'open';
+  tog('susp',hal.inp[IN_SUSPEND],'Low tank','Tank OK');$('suspO').textContent=hal.inp[IN_SUSPEND]?'closed':'open';
+  tog('stin',hal.inp[IN_START],'Closed','Open');$('stinO').textContent=c.settings.opt.startInputProg?`→ P${c.settings.opt.startInputProg}`:'not set';
+  $('windO').textContent=hal.wind+' km/h';$('scaleO').textContent=hal.flowScalePct+'%';$('extraO').textContent=lps(hal.extraMls)+' L/s';
+  const max=Math.max(4000,c.flow.mls,c.expectedHighMls()),lo=c.expectedLowMls(),hi=c.expectedHighMls();
+  $('fbar').style.width=(c.flow.mls/max*100)+'%';$('fband').style.left=(lo/max*100)+'%';$('fband').style.width=((hi-lo)/max*100)+'%';$('flowO').textContent=lps(c.flow.mls)+' L/s';
+  $('fbar').style.background=c.alarm?'var(--bad)':'var(--acc)';
+  $('ledPwr').classList.add('on');$('ledP1').classList.toggle('on',hal.out[OUT_PUMP1]);$('ledP2').classList.toggle('on',hal.out[OUT_PUMP2]);
+  $('ledRain').classList.toggle('on',c.rainActive());$('ledAlarm').classList.toggle('on',hal.out[OUT_ALARM_LED])}
+
+// ======================= web app (talks only through Comms) =======================
+const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const ask=cmd=>JSON.parse(comms.handleLine(cmd));
+const SN={I:'Idle',Q:'Waiting',R:'Running',P:'Held'};
+const DM={every:'every day',weekdays:'weekdays',odd:'odd days',even:'even days',skip:'skip days'};
+let progKey='';
+$('wProgs').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;log(b.dataset.c,comms.handleLine(b.dataset.c));render()});
+$('wPct').oninput=e=>{$('wPctO').textContent=e.target.value+'%'};
+$('wPct').onchange=e=>{log('BUDGET '+e.target.value,comms.handleLine('BUDGET '+e.target.value));render()};
+$('wAuto').onclick=()=>{const c=ctl.settings.autoDisabled?'ADISABLE 0':'ADISABLE 1';log(c,comms.handleLine(c));render()};
+$('wClear').onclick=()=>{log('CLEAR',comms.handleLine('CLEAR'));render()};
+$('wStop').onclick=()=>{log('STOP ALL',comms.handleLine('STOP ALL'));render()};
+function renderWeb(){const s=ask('STATUS');
+  $('wTime').textContent=`${s.time} · day ${s.c14}`;
+  $('kFlow').querySelector('strong').textContent=`${s.flow.toFixed(2)} L/s`;
+  $('kVol').querySelector('strong').textContent=`${s.daily} / ${s.total} L`;
+  $('kWx').querySelector('strong').textContent=[s.rain?'Rain':'Dry',s.wind+' km/h',s.suspend?'Suspended':''].filter(Boolean).join(' · ');
+  const ka=$('kAlarm');ka.classList.toggle('alarm',s.alarm!=='none');ka.querySelector('strong').textContent=s.alarm==='none'?(s.faults?`${s.faults} fault${s.faults>1?'s':''}`:'None'):s.alarm==='leak'?'Leak':'Flow stop';
+  const key=s.progs+'|'+ctl.settings.programs.map(p=>p.enabled+':'+p.percent).join()+'|'+ctl.runs.map(r=>r.row).join();
+  if(key!==progKey){progKey=key;
+    $('wProgs').innerHTML=s.progs.split('').map((st,i)=>{const p=ask('PROG '+(i+1));const cells=p.grid.flat().length;
+      const when=[p.starts.join(', '),p.cycle?`every ${p.cycle.every} min ${p.cycle.from}–${p.cycle.to}`:''].filter(Boolean).join('; ')||'no start times';
+      const info=cells?`${p.rows} row${p.rows>1?'s':''}, ${cells} zone${cells>1?'s':''} · ${when} · ${DM[p.days.mode]}${p.percent!==100?` · ${p.percent}%`:''}`:'empty';
+      return `<div class="pc"><h3>${esc(p.name)}<span class="st ${st}">${p.enabled||st!=='I'?SN[st]+(st==='R'?` · row ${p.row}`:''):'Auto off'}</span></h3><p>${esc(info)}</p>
+      <div class="acts"><button class="btn" data-c="START ${i+1}" ${!cells?'disabled':''}>Start</button><button class="btn" data-c="NEXT ${i+1}" ${st!=='R'?'disabled':''}>Next row</button><button class="btn" data-c="STOP ${i+1}">Stop</button></div></div>`}).join('')}
+  $('wZones').innerHTML=s.zones.split('').map((ch,i)=>{const z=ctl.zones[i];const cls={1:'on',p:'wait',h:'hold'}[ch]||'';
+    return `<div class="vc ${cls}">Z${i+1}<br>${ch==='1'?mmss(z.remaining):ch==='p'?'prime':ch==='h'?'held':'–'}</div>`}).join('');
+  const b=$('wPct');if(document.activeElement!==b){b.value=s.manual_pct;$('wPctO').textContent=s.manual_pct+'%'}
+  $('wAuto').textContent=s.auto?'Pause automatic starts':'Resume automatic starts';
+  $('wLog').innerHTML=ask('LOG 10').log.map(e=>`<li><b>${esc(e.t.slice(4))}</b>${esc(e.ev)}${e.arg?' '+esc(e.arg):''}</li>`).join('');
+  $('wZlog').innerHTML=ask('ZLOG 10').zones.map(r=>`<li><b>${esc(r.start.slice(4))}</b>Z${r.zone} ${r.prog?'P'+r.prog:'man'} ${mmss(r.secs)} ${r.litres} L</li>`).join('')||'<li>No zones run yet</li>';
+  $('wFlog').innerHTML=ask('FLOG 10').faults.map(e=>`<li><b>${esc(e.t.slice(4))}</b>${esc(e.ev)}</li>`).join('')||'<li>No faults</li>'}
+
+// ======================= serial console =======================
+const out=$('conOut');
+function log(cmd,reply){out.textContent+=`> ${cmd}\n${reply}\n`;out.scrollTop=out.scrollHeight}
+$('conForm').addEventListener('submit',e=>{e.preventDefault();const v=$('conIn').value.trim();if(!v)return;log(v,v.length>79?'{"err":"line too long"}':comms.handleLine(v));$('conIn').value='';render()});
+$('quick').innerHTML=['STATUS','PROG 1','ZONE 7','START 2','NEXT 1','MAN 16 120','OPT','ZLOG 5','FLOG 5','STOP ALL'].map(c=>`<button data-q="${c}">${c}</button>`).join('');
+$('quick').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(b){log(b.dataset.q,comms.handleLine(b.dataset.q));render()}});
+
+// ======================= firmware viewer =======================
+const names=Object.keys(SRC);let cur='src/controller.cpp';
+function hl(src){const e=esc(src);
+  return e.replace(/(\/\/[^\n]*)|(&quot;(?:[^&]|&(?!quot;))*?&quot;|&#39;.&#39;)|(^\s*#\w+[^\n]*)|\b(class|struct|enum|public|private|const|static|return|if|else|for|while|continue|break|bool|void|true|false|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|char|unsigned|int|override|virtual|explicit|sizeof|nullptr|switch|case|default|template|typename|typedef)\b|\b(\d+)\b/gm,
+    (m,c,s,pp,kw,num)=>c?`<span class="c-com">${c}</span>`:s?`<span class="c-str">${s}</span>`:pp?`<span class="c-pp">${pp}</span>`:kw?`<span class="c-kw">${kw}</span>`:`<span class="c-num">${num}</span>`)}
+function showFile(n){cur=n;$('fname').textContent=`firmware/${n} · ${SRC[n].split('\n').length} lines`;$('codeView').innerHTML=hl(SRC[n]);
+  $('files').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===n))}
+$('files').innerHTML=names.map(n=>`<button data-f="${n}">${n}</button>`).join('');
+$('files').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b)showFile(b.dataset.f)});
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(SRC[cur]);$('copy').textContent='Copied'}catch(_){$('copy').textContent='Select the text to copy'}setTimeout(()=>$('copy').textContent='Copy',1500)};
+showFile(cur);
+
+// ======================= tabs, speed, loop =======================
+const tabs=[...document.querySelectorAll('[role=tab]')];
+function selTab(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$(x.getAttribute('aria-controls')).hidden=!on})}
+tabs.forEach(t=>t.addEventListener('click',()=>selTab(t)));
+tabs.forEach((t,i)=>t.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();e.stopPropagation();const n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];n.focus();selTab(n)}}));
+let speed=1;
+$('speed').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;speed=+b.dataset.s;$('speed').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+$('reset').onclick=()=>{unwind(0);boot();push(timeScreen());progKey='';out.textContent='';log('STATUS',comms.handleLine('STATUS'));render()};
+let webT=0;
+function render(){draw();renderWiring();renderWeb();webT=performance.now()}
+let last=performance.now();
+function loop(now){const dt=Math.min(250,now-last);last=now;
+  if(speed){let ms=dt*speed;while(ms>0){const s=Math.min(ms,1000);hal.ms+=s;ctl.update();ms-=s}}
+  if(now-webT>250)render();else draw();requestAnimationFrame(loop)}
+log('STATUS',comms.handleLine('STATUS'));
+(document.fonts&&document.fonts.load?document.fonts.load(`${FS}px VT323`):Promise.resolve()).catch(()=>{}).then(()=>{g.font=`${FS}px VT323, monospace`;CW=g.measureText('M').width;render()});
+render();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
