@@ -20,8 +20,8 @@ once-a-second tick.
 
 ## 3. Settings kept apart from run state
 
-**Decision:** `Settings` (what the grower configured) and `ValveState` /
-`ProgramRun` (what is happening now) are separate structs.
+**Decision:** `Settings` (what the grower configured) and `ZoneState`,
+`ProgramRun`, `PumpState` and `FlowState` (what is happening now) are separate structs.
 **Why:** only settings need saving. Writing fast-changing run state to flash
 would wear it out, and restarting a half-finished program after a power cut is
 a safety decision that should be made deliberately, not by accident.
@@ -53,13 +53,15 @@ their remaining seconds, and reopen with that time when the hold clears.
 **Alternative:** some controllers cancel the run instead; that would be a
 per-program option in a fuller version.
 
-## 7. Flow protection that stops everything
+## 7. Flow faults count up to a stop
 
-**Decision:** flow above 150 % of expected for 20 s stops all valves and raises
-an alarm; flow above 5 L/min with every valve shut for 60 s raises a leak alarm.
-**Why:** a burst pipe wastes water and can wash out beds quickly. The delays
-stop pressure surges at valve changes from causing false alarms.
-**Cost:** thresholds are fixed here; a fuller version would make them settings.
+**Decision:** each zone has a lower and upper flow limit. A reading outside the
+open zones' combined band is a fault; after a set number of faults (option 32,
+3 by default) everything stops and the alarm is raised. With every zone shut,
+flow above the leak threshold for 60 s raises a leak alarm.
+**Why:** one odd reading should not stop a nursery's watering, but a burst main
+must not run for long. Counting faults is how commercial controllers handle it.
+**Cost:** see decision 12 for how long detection takes.
 
 ## 8. One text protocol for every remote client
 
@@ -74,3 +76,48 @@ app, and each action has one implementation in `Controller`.
 **Why:** it builds with any C++11 compiler, including cross-compilers, and
 needs nothing downloaded.
 **Cost:** fewer features (no fixtures beyond plain structs, no mocking library).
+
+## 10. Programs as a grid of rows and columns
+
+**Decision:** a program is up to 16 rows run one after another, each of up to 4
+cells run side by side, as on commercial multi-wire controllers.
+**Why:** growers think in "these zones together, then those", and a grid shows
+it directly. Earlier versions used a list with a "run N at once" setting, which
+could not express uneven groupings.
+**Cost:** a 16 x 4 grid per program makes a program 300 bytes, most of the 8.8 KB
+settings block.
+
+## 11. Pumps prime before their zones open
+
+**Decision:** a zone waits (`pending`) until every pump assigned to it is running
+and has finished its prime time. Pumps stop when no assigned zone is open or
+waiting. Moving to the next row requests that row immediately, so a shared pump
+keeps running instead of priming again.
+**Why:** opening valves before the pump has pressure gives poor coverage at the
+start of a run; stopping and restarting a pump between rows wears it.
+
+## 12. Flow averaged over 10 seconds, tested after a settle time
+
+**Decision:** flow is the pulse count over the last 10 s; it is tested only after
+the meter test delay following any zone change, and must be out of range for
+5 s to count as a fault.
+**Why:** volumetric meters give a pulse every few seconds at low flow, and
+pressure surges at valve changes would otherwise cause false faults.
+**Cost:** a burst pipe takes about 20 s to register a fault and, with the factory
+setting of three faults, about a minute to stop everything.
+
+## 13. Interpretations where the public manual is unclear
+
+The public manual for a controller of this class leaves some points open or
+contradicts itself. These choices are documented so they can be checked:
+
+- Option 20 = 0 is treated as one program at a time.
+- A program held by rain, wind or the suspend input keeps its parallel-program
+  slot, so a held program can delay a queued one.
+- Manual zone starts ignore rain and the suspend input; the suspend input
+  holds programs only.
+- Setting the clock does not clear the daily volume; only passing midnight does.
+- Option 32 = 0 means "never stop on flow faults" rather than "flow test off"
+  (option 29 turns the test off).
+- Rain gauge, weather station, moisture sensors and two-wire decoders are out of
+  scope for this model.

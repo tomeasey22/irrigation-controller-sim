@@ -2,14 +2,14 @@
 
 [![CI](https://github.com/tomeasey22/irrigation-controller-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/tomeasey22/irrigation-controller-sim/actions/workflows/ci.yml)
 
-Firmware for a 16-valve multi-wire irrigation controller, written in C++ the
-way it would be written for a microcontroller, with a PC simulator, unit tests
-and a browser front end.
+Firmware for a 16-zone multi-wire irrigation controller, written in C++ the way
+it would be written for a microcontroller, with a PC simulator, unit tests and a
+browser front end that runs the same logic.
 
 **[Try the simulator in your browser](https://tomeasey22.github.io/irrigation-controller-sim/web/)**:
-a hardware-style front panel with a graphical display and keypad, field wiring
-with rain, wind and burst-pipe inputs, a remote web dashboard and a serial
-console.
+a front panel with a graphical display, MENU, START, STOP, number and arrow
+keys; field wiring with rain, suspend and start inputs, wind and flow; a remote
+web dashboard; and a serial console.
 
 > This is independent study code, written from publicly available information
 > about commercial irrigation controllers. It is not affiliated with, and does
@@ -17,27 +17,30 @@ console.
 
 ## What it does
 
-- Runs up to **6 programs**, each with up to 4 start times, a day-of-week
-  pattern and up to 16 valves in any order
-- Limits how many valves run at once, **per program and system-wide** (6), and
-  queues programs that have to wait
-- Scales every run time with a **water budget** (0 to 250 %)
-- **Holds** programs when it rains or the wind is too strong, then resumes them
-  with the time they had left
-- Watches the **flow meter**: stops everything on a burst pipe and raises an
-  alarm on a leak
-- Drives the **pump** and **master valve** outputs automatically
-- Stores settings in **non-volatile memory** with a version and CRC check, and
-  falls back to factory defaults if they are corrupt
-- Kicks a **watchdog** every loop
-- Accepts **text commands** with **JSON replies** over a serial or network port
+- **28 programs**, each a grid of up to 16 rows run one after another, with up
+  to 4 zones per row running together and an optional delay between rows
+- **Start types**: up to 6 start times a day; every day, chosen weekdays, odd or
+  even days of a 14-day count, or run-then-skip days; cycling starts every N
+  minutes between two times; a start input; and an **auto disable** key
+- **Run-time adjustment**: manual, program and group percentages, 0 to 250 %
+- **Two pumps** that prime before their zones open, assigned per zone
+- **Holds** for rain, wind and the suspend input (for example a low tank),
+  resuming with the time that was left
+- **Parallel-program limit** with a back-up queue; skipped starts are logged
+- **Flow meter** (pulse or rotor): per-zone limits in L/s, low and high flow
+  faults, optional advance to the next row, stop after N faults, leak alarm,
+  daily and total volume
+- **Logs**: events, the last 30 zone runs with litres, and faults
+- **Settings** in non-volatile memory with a version and CRC check, falling back
+  to factory defaults if corrupt; **watchdog** kicked every loop
+- **Text commands with JSON replies** over a serial or network port
 
 ## Quick start
 
 Needs CMake 3.16+ and a C++11 compiler.
 
 ```sh
-make test     # build, then run the unit tests and the end-to-end session test
+make test     # build, then run the unit tests and both recorded sessions
 make run      # play the scripted demo session
 make asan     # build and test with AddressSanitizer and UBSan
 ```
@@ -49,16 +52,14 @@ build/mwc_sim my-settings.nv
 TIME 1 05:59
 ADV 61
 STATUS
-{"time":"Mon 06:00:01","budget":100,...,"valves":"1100000000000000","progs":"RIIIII"}
-RAIN 1
-START 2
-ADV 5
-STATUS
+{"time":"Mon 06:00:01",...,"pumps":"10",...,"zones":"pp00000000000000","progs":"RIIIII"}
+ADV 10
+ZONE 1
+PROG 2
 ```
 
-Passing a file name keeps the simulated EEPROM between runs, so settings such
-as `BUDGET 80` survive a "power cycle". See [docs/PROTOCOL.md](docs/PROTOCOL.md)
-for every command.
+Passing a file name keeps the simulated EEPROM between runs, so settings survive
+a "power cycle". See [docs/PROTOCOL.md](docs/PROTOCOL.md) for every command and option.
 
 ## How it is built
 
@@ -75,15 +76,18 @@ flowchart LR
 The scheduler never touches hardware directly. It talks to a hardware
 abstraction layer (`Hal`), so the same code runs on the board, in the PC
 simulator and in the tests. Diagrams of the entities, classes, program state
-machine and message flow are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-and the reasoning behind the main choices is in [docs/DECISIONS.md](docs/DECISIONS.md).
+machine, pump priming and the once-a-second tick are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the reasoning behind the main
+choices, including how unclear points in the reference manual were interpreted,
+is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ```
 firmware/src/   controller logic (the part that runs on the microcontroller)
 firmware/sim/   simulated board and desktop main loop
-tests/          unit tests and a recorded end-to-end session
-web/            browser simulator (JavaScript port of the controller)
-docs/           architecture, protocol and design decisions
+tests/          unit tests, recorded serial sessions, browser equivalence check
+web/            browser simulator (src/page.html, built into index.html)
+tools/          build_web.py: embeds the firmware sources into the page
+docs/           architecture, protocol, design decisions, version 0.3 spec
 ```
 
 ## Quality checks
@@ -91,20 +95,24 @@ docs/           architecture, protocol and design decisions
 Every push runs on GitHub Actions:
 
 - Build with **GCC** and **Clang**, warnings treated as errors
-- **45 unit tests** covering scheduling, day masks, parallel limits, the water
-  budget, weather holds, flow alarms, the remote stop, settings storage and
-  corruption, the protocol and buffer safety
-- An **end-to-end session test** comparing simulator output with a recording
-- **AddressSanitizer and UBSan** to catch memory and undefined-behaviour errors
-- **cppcheck** static analysis and a **clang-format** check
+- **67 unit tests** covering every start type, the program grid and zone delay,
+  manual advance, the parallel limit and back-up queue, all three percentages,
+  pump priming, holds, the suspend and start inputs, flow faults and leaks,
+  volumes, settings storage and corruption, options, the protocol and buffer
+  safety
+- **Two recorded serial sessions** that must reproduce byte for byte
+- **AddressSanitizer and UBSan**, **cppcheck** and a **clang-format** check
+- The **browser simulator** is replayed against both recordings in headless
+  Chromium and must match the C++ output exactly
 
 ## Moving it onto real hardware
 
-Implement `Hal` for the target board (GPIO or shift registers for the valve
-outputs, a timer for `millis()`, pulse counters for the flow meter and
-anemometer, EEPROM or a flash page, and the watchdog), then call
-`Controller::update()` from the main loop and feed received lines to
-`Comms::handleLine()`. Nothing in `firmware/src` needs to change.
+Implement `Hal` for the target board (shift registers or GPIO driving triacs for
+the zone outputs, relays for the pumps, a timer for `millis()`, a pulse counter
+for the flow meter and anemometer, EEPROM or a flash page, and the watchdog),
+then call `Controller::update()` from the main loop and feed received lines to
+`Comms::handleLine()`. Nothing in `firmware/src` needs to change. The controller
+uses about 10 KB of RAM, which suits a 32-bit microcontroller.
 
 ## Licence
 

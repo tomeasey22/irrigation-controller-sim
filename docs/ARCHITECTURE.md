@@ -2,7 +2,8 @@
 
 The firmware is split into layers so the scheduling logic never touches hardware
 directly. The same `Controller` runs on the microcontroller, on a PC in the
-simulator and inside the unit tests; only the `Hal` implementation changes.
+simulator, inside the unit tests and (as a line-for-line JavaScript port) in the
+browser; only the `Hal` implementation changes.
 
 ## Layers
 
@@ -14,13 +15,13 @@ flowchart TB
     end
     subgraph fw[Firmware]
         comms["Comms<br/>text protocol, JSON replies"]
-        ctl["Controller<br/>scheduler, state machines, flow protection"]
+        ctl["Controller<br/>scheduler, program grid, pumps, inputs, flow monitoring"]
         set["settings.cpp<br/>CRC-checked storage"]
         def["site_defaults.cpp<br/>factory configuration"]
         hal["Hal interface"]
     end
     subgraph hw[Hardware or stand-in]
-        board["Board: GPIO, pulse counters, EEPROM, watchdog"]
+        board["Board: zone and pump outputs, inputs, pulse counter, EEPROM, watchdog"]
         sim["SimHal: PC simulator and tests"]
     end
     web -->|"serial / Ethernet lines"| comms
@@ -36,10 +37,10 @@ flowchart TB
 
 | Layer | Files | Responsibility |
 | --- | --- | --- |
-| Configuration limits | `config.h` | Array sizes, thresholds, storage layout constants |
-| Data model | `model.h` | Settings (persisted), run state (RAM), clock, event log |
-| Hardware abstraction | `hal.h` | Time, outputs, inputs, sensors, non-volatile memory, watchdog |
-| Logic | `controller.h/.cpp` | Scheduling, program state machine, valve timing, holds, flow protection |
+| Limits | `config.h` | Array sizes, timings, storage layout constants |
+| Data model | `model.h` | Settings (persisted), run state (RAM), clock, logs |
+| Hardware abstraction | `hal.h` | Time, outputs, inputs, wind, flow pulses, non-volatile memory, watchdog |
+| Logic | `controller.h/.cpp` | Start types, program grid, queue, holds, pumps, inputs, flow faults, options |
 | Persistence | `settings.h/.cpp` | CRC-16, magic and version checks, load and save |
 | Configuration data | `site_defaults.h/.cpp` | Factory settings for an example nursery |
 | Communications | `comms.h/.cpp` | Parse commands, format JSON replies |
@@ -53,65 +54,103 @@ what is happening now and is rebuilt at power-up.
 ```mermaid
 erDiagram
     CONTROLLER ||--|| SETTINGS : "loads and saves"
-    CONTROLLER ||--|{ VALVE_STATE : "tracks 16"
-    CONTROLLER ||--|{ PROGRAM_RUN : "tracks 6"
+    CONTROLLER ||--|{ ZONE_STATE : "tracks 16"
+    CONTROLLER ||--|{ PROGRAM_RUN : "tracks 28"
+    CONTROLLER ||--|{ PUMP_STATE : "tracks 2"
+    CONTROLLER ||--|| FLOW_STATE : measures
     CONTROLLER ||--|| CLOCK : keeps
-    CONTROLLER ||--|| EVENT_LOG : writes
+    CONTROLLER ||--|{ LOG : "writes event, zone and fault logs"
     CONTROLLER }o--|| HAL : "drives hardware through"
-    SETTINGS ||--|{ VALVE_CONFIG : "holds 16"
-    SETTINGS ||--|{ PROGRAM_CONFIG : "holds 6"
-    PROGRAM_CONFIG ||--o{ STEP : "runs up to 16"
-    STEP }o--|| VALVE_CONFIG : opens
+    SETTINGS ||--|| OPTIONS : holds
+    SETTINGS ||--|{ ZONE_CONFIG : "holds 16"
+    SETTINGS ||--|{ PROGRAM_CONFIG : "holds 28"
+    SETTINGS ||--|{ PUMP_CONFIG : "holds 2"
+    SETTINGS ||--|| METER_CONFIG : holds
+    PROGRAM_CONFIG ||--|{ CELL : "grid of up to 16 rows x 4 columns"
+    CELL }o--o| ZONE_CONFIG : runs
+    ZONE_CONFIG }o--o{ PUMP_CONFIG : "needs (yes/no per pump)"
     PROGRAM_RUN ||--|| PROGRAM_CONFIG : "is the live state of"
-    VALVE_STATE |o--o| PROGRAM_RUN : "owned by"
-    VALVE_STATE ||--|| VALVE_CONFIG : "is the live state of"
-    EVENT_LOG ||--|{ EVENT : "holds up to 32"
+    ZONE_STATE ||--|| ZONE_CONFIG : "is the live state of"
+    ZONE_STATE |o--o| PROGRAM_RUN : "owned by"
+    PUMP_STATE ||--|| PUMP_CONFIG : "is the live state of"
 
     SETTINGS {
         uint16 magic "0x4D57"
-        uint16 version
-        uint16 budgetPct "0 to 250"
+        uint16 version "2"
+        uint8 autoDisabled
+        uint16 groupPercent "8 groups, 0-250"
         uint16 crc "CRC-16 of all bytes before it"
     }
-    VALVE_CONFIG {
+    OPTIONS {
+        uint8 programsInUse "opt 6"
+        uint16 manualPercent "opt 8"
+        uint8 suspendMode "opt 9: ignore, suspend, stop"
+        uint8 parallelPrograms "opt 20"
+        uint8 maxFaults "opt 32"
+        uint8 startInputProg "opt 40"
+        uint8 backupPrograms "opt 48"
+    }
+    ZONE_CONFIG {
         char name
-        uint16 expectedLpm "nominal flow"
+        uint32 lowMls "flow lower limit"
+        uint32 highMls "flow upper limit"
+        uint8 group
+        uint8 pumps "bit per pump"
     }
     PROGRAM_CONFIG {
         char name
         bool enabled
-        uint8 dayMask "bit 0 = Monday"
-        uint16 starts "4 slots, minutes after midnight"
-        uint8 numSteps
-        uint8 parallel "valves at once"
+        uint8 rows
+        uint8 zoneDelay "s between rows"
+        uint16 percent
+        uint16 starts "6 auto starts"
+        uint8 dayMode "every, weekdays, odd, even, skip"
+        uint16 cycleGap "cycling starts"
         bool rainInhibit
-        uint16 windLimitKph "0 = ignore"
+        uint16 windLimitKph
     }
-    STEP {
-        uint8 valve
-        uint16 seconds "before budget"
+    CELL {
+        uint8 zone "0 = empty"
+        uint16 seconds
     }
-    VALVE_STATE {
+    PUMP_CONFIG {
+        uint16 primeSeconds
+    }
+    METER_CONFIG {
+        uint8 type "VOL 1/10/100/1000 L or rotor"
+        uint16 kFactor "pulses per litre"
+        uint8 testDelay
+        uint32 leakMls
+    }
+    ZONE_STATE {
         bool on
-        uint16 remaining "seconds, kept while held"
+        bool pending "waiting for pump or output"
+        uint16 remaining "kept while held"
         int8 owner "program, manual or none"
     }
     PROGRAM_RUN {
         enum state "idle, queued, running, paused"
-        uint8 nextStep
-        uint8 active
+        uint8 row
+        uint8 delayLeft
+        uint16 queuedAt
+    }
+    PUMP_STATE {
+        bool on
+        uint16 primeLeft
+        uint16 manualLeft
+    }
+    FLOW_STATE {
+        uint32 mls "10 s average"
+        uint32 dailyL
+        uint32 totalL
+        uint16 holdOff
+        uint8 faults
     }
     CLOCK {
-        uint8 day "0 = Monday"
-        uint16 minute
-        uint8 second
-    }
-    EVENT {
         uint8 day
         uint16 minute
-        uint8 second
-        uint8 code
-        int16 arg
+        uint8 count14 "odd and even days"
+        uint32 dayNumber "skip-day starts"
     }
 ```
 
@@ -126,126 +165,131 @@ classDiagram
         +setOutput(id, on)
         +readInput(id) bool
         +windSpeedKph() uint16
-        +flowLpm() uint16
+        +flowPulses() uint32
         +nvRead(addr, buf, len) bool
         +nvWrite(addr, buf, len) bool
         +kickWatchdog()
     }
     class SimHal {
         +ms
-        +out[]
         +in[]
-        +leak
+        +extraMls
+        +flowScalePct
         +nv[]
     }
     class Controller {
         +settings : Settings
-        +valves[16] : ValveState
-        +runs[6] : ProgramRun
-        +clock : Clock
-        +log : EventLog
-        +alarm : Alarm
+        +zones[16] : ZoneState
+        +runs[28] : ProgramRun
+        +pumps[2] : PumpState
+        +flow : FlowState
+        +log, zoneLog, faultLog
         +begin()
         +update()
         +startProgram(p) bool
-        +stopProgram(p)
+        +advanceProgram(p) bool
         +stopAll()
-        +manualValve(v, s) bool
-        +setBudget(pct)
-        +setProgramEnabled(p, on) bool
-        +factoryReset()
-        +clearAlarm()
-        -tickSecond()
+        +manualZone(z, s) bool
+        +startPump(p, s) bool
+        +setOption(n, v) bool
+        +setAutoDisabled(on) bool
         -checkStarts()
-        -serviceValves()
         -runPrograms()
+        -stepProgram(p)
+        -updatePumps()
         -checkFlow()
-        -driveOutputs()
     }
     class Comms {
         +handleLine(line, out, len) bool
-        -status()
-        -program(p)
-        -eventLog(n)
     }
-    class EventLog {
-        +add(clock, code, arg)
-        +recent(i) Event
+    class Ring~T,N~ {
+        +push(item)
+        +recent(i) T
     }
     Hal <|.. SimHal
     Controller --> Hal : uses
-    Controller *-- EventLog
+    Controller *-- Ring : logs
     Comms --> Controller : calls
 ```
 
 ## Program state machine
 
-Each program has its own state. A program only waits in `QUEUED` while it is
-held by the weather or while the system-wide limit of six open valves is reached.
-
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> Queued : start time reached or START command
-    Queued --> Running : first valve opens
-    Queued --> Idle : every step skipped (budget 0 %)
-    Running --> Paused : rain or wind hold (valves close, time kept)
-    Paused --> Running : hold clears (valves reopen with time left)
-    Running --> Idle : last valve finishes
-    Running --> Idle : STOP, remote stop or high-flow alarm
+    Idle --> Queued : start time, cycle, start input or START
+    Idle --> Idle : start refused (busy, 0 %, back-up queue full) - logged as skipped
+    Queued --> Running : a parallel-program slot is free (oldest first)
+    Running --> Paused : rain, wind or suspend input (zones close, time kept)
+    Paused --> Running : hold clears (zones reopen with time left)
+    Running --> Running : row finished, delay, next row / manual advance
+    Running --> Idle : last row finished
+    Running --> Idle : STOP, suspend in stop mode, or flow fault limit
     Paused --> Idle : STOP
     Queued --> Idle : STOP
 ```
 
-## The once-a-second tick
+## Rows, pumps and zones
 
-`update()` is called from the main loop as often as possible. It kicks the
-watchdog, then runs `tickSecond()` once for every whole second that has passed
-since the last tick. Unsigned subtraction (`now - lastMs_`) stays correct when
-the 32-bit millisecond counter wraps after about 49.7 days.
-
-```mermaid
-flowchart LR
-    a[advance clock] --> b[read sensors]
-    b --> c{new minute?}
-    c -->|yes| d[check start times]
-    c -->|no| e
-    d --> e[count down open valves]
-    e --> f[run program state machines]
-    f --> g[check flow: leak and burst]
-    g --> h[drive outputs]
-```
-
-## One command, end to end
+A program's grid runs one row at a time. All zones in a row are requested
+together; each opens once every pump it needs is running and primed and an
+output is free. The row finishes when its last zone finishes.
 
 ```mermaid
 sequenceDiagram
-    participant W as Web app
-    participant C as Comms
-    participant K as Controller
-    participant H as Hal (board)
-    W->>C: "START 2"
-    C->>K: startProgram(1)
-    K-->>C: true (program queued)
-    C-->>W: {"ok":true,"prog":2}
-    Note over K: next tick of update()
-    K->>H: readInput(IN_RAIN), windSpeedKph(), flowLpm()
-    K->>K: runPrograms(): Beds queued, not held, open 3 valves
-    K->>H: setOutput(V7..V9, on), setOutput(PUMP, on)
-    W->>C: "STATUS"
-    C-->>W: {"valves":"0000001110000000","progs":"IRIIII",...}
+    participant P as Program
+    participant Z as Zones 1 and 2
+    participant U as Pump 1
+    P->>Z: request row 1 (pending)
+    Z->>U: pump needed
+    U->>U: start, prime 5 s
+    U-->>Z: primed
+    Z->>Z: open, count down 600 s
+    Z-->>P: both finished
+    P->>P: wait zone delay
+    P->>Z: request row 2 (pump still running, no second prime)
 ```
+
+## The once-a-second tick
+
+`update()` kicks the watchdog, then runs `tickSecond()` once for every whole
+second since the last tick. Unsigned subtraction keeps this correct when the
+32-bit millisecond counter wraps after about 49.7 days.
+
+```mermaid
+flowchart LR
+    a[advance clock<br/>midnight: day counts, clear daily volume] --> b[read sensors and inputs<br/>flow pulses, suspend, start input]
+    b --> c{new minute and<br/>auto starts on?}
+    c -->|yes| d[check start times<br/>and cycles]
+    c -->|no| e
+    d --> e[prime pumps<br/>count down zones]
+    e --> f[programs: queue,<br/>holds, rows]
+    f --> g[pumps on or off<br/>open primed zones]
+    g --> h[flow: leak, low, high faults]
+    h --> i[drive outputs]
+```
+
+## Flow monitoring
+
+Pulses from the meter are summed over a 10-second window, so even a meter that
+gives one pulse every few seconds produces a steady reading. After any zone
+opens or closes the controller waits for the test delay (15 s by default). After
+that, a reading outside the open zones' combined band (sum of lower limits to
+sum of upper limits) for 5 s is a fault. Depending on options 30 and 31 the
+program moves to its next row; option 32 stops everything after a number of
+faults. With every zone shut, flow above the leak threshold for 60 s is a leak.
 
 ## Memory
 
-Everything is statically allocated. Measured on an x86-64 GCC build (a 32-bit
-microcontroller build would be the same or slightly smaller):
+Everything is statically allocated. Measured on an x86-64 GCC build:
 
 | Object | Size |
 | --- | --- |
-| `Settings` (also the stored block) | 784 bytes, checked against `NV_SIZE` (1,024) at compile time |
-| `EventLog` | 258 bytes (32 entries of 8 bytes, plus head and count) |
-| Run state (`valves` and `runs`) | 114 bytes |
+| `Settings` (also the stored block) | 8,844 bytes, checked against `NV_SIZE` (16,384) at compile time |
+| One `ProgramConfig` | 300 bytes, mostly its 16 x 4 grid |
+| Event, zone and fault logs | 514 + 364 + 130 bytes |
+| Whole `Controller` | about 10.4 KB |
 
-A `static_assert` in `settings.cpp` stops the build if the settings block ever
-outgrows the space reserved for it.
+That fits comfortably in a small 32-bit microcontroller (for example an ARM
+Cortex-M with 64 KB of RAM). An 8-bit part with 2 KB of RAM would need the
+settings kept in external EEPROM and read a program at a time.
