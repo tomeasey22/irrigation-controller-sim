@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Irrigation controller simulator</title>
+<meta name="claude:search" content="An interactive simulator of a 16-valve multi-wire irrigation controller. Press the keypad on a hardware-style front panel with a graphical LCD, toggle rain, wind and leak inputs on the wiring terminals, run programs from a web dashboard or a serial console, and read the C++ firmware that the logic is ported from. Resembles an embedded systems demo or a horticultural irrigation control panel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e6e8e3,#14171a);--ink:light-dark(#16191c,#e8eae6);--mute:light-dark(#5b6168,#9aa1a8);--panel:light-dark(#ffffff,#1e2226);--line:light-dark(#cfd3cc,#30363c);--acc:#0b72d9;--ok:#1aa34a;--warn:#e0a400;--bad:#d9302b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+pre,.scroll{overflow-x:auto}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding-block:22px 10px}
+h1{font-size:clamp(28px,4.2vw,44px);line-height:1.05;margin:0 0 8px;font-weight:600;letter-spacing:-.01em}
+.sub{margin:0;color:var(--mute);max-width:70ch}
+.simbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.simbar .lbl{color:var(--mute);font-size:14px;margin-right:4px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;min-height:40px;padding:0 13px;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:40px;padding:0 14px;font-size:15px}
+</style>
+<header class="wrap">
+  <h1>Irrigation controller simulator</h1>
+  <p class="sub">A working model of a 16-valve multi-wire controller: keypad and display, field wiring, a remote web app and a serial port, all driving one scheduler. The logic is a JavaScript port of the C++ firmware in the last tab. It is my own study code built from public product information, not any manufacturer's firmware.</p>
+  <div class="simbar">
+    <span class="lbl">Sim speed</span>
+    <div class="seg" id="speed" role="group" aria-label="Simulation speed">
+      <button data-s="0" aria-pressed="false">Pause</button><button data-s="1" aria-pressed="true">1×</button><button data-s="10" aria-pressed="false">10×</button><button data-s="60" aria-pressed="false">60×</button><button data-s="600" aria-pressed="false">600×</button>
+    </div>
+    <button class="btn" id="reset">Power cycle</button>
+  </div>
+</header>
+
+<style>
+.stage{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:22px;padding-block:14px 26px}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}}
+.box{background:linear-gradient(#d9dcd6,#c3c7c0);border-radius:22px;padding:clamp(14px,2.4vw,24px);box-shadow:0 1px 0 #fff inset,0 -2px 0 #9fa49c inset,0 14px 30px rgba(0,0,0,.22);color:#2a2e31;position:relative}
+.brand{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;letter-spacing:.02em;color:#4a4f53;margin-bottom:10px}
+.brand b{font-size:16px;color:#23272a;letter-spacing:0}
+.bezel{background:#2b2f33;border-radius:12px;padding:12px;box-shadow:0 2px 0 rgba(255,255,255,.35),0 -1px 0 #000 inset}
+#lcd{display:block;width:100%;height:auto;border-radius:4px;background:#aebd7c;image-rendering:pixelated}
+.leds{display:flex;gap:16px;flex-wrap:wrap;margin:14px 2px 4px;font-size:13px;color:#3b4044}
+.led{display:inline-flex;align-items:center;gap:6px}
+.led i{width:11px;height:11px;border-radius:50%;background:#7b807a;box-shadow:0 0 0 2px #a9aea6 inset}
+.led.on i{box-shadow:0 0 8px currentColor;background:currentColor}
+.led.g{color:#18b24a}.led.y{color:#e6a700}.led.b{color:#1d7fe6}.led.r{color:#e23a2f}
+.led span{color:#3b4044}
+.keys{display:grid;grid-template-columns:repeat(3,56px) 1fr 76px;grid-template-rows:repeat(3,52px);gap:8px;margin-top:14px;align-items:stretch}
+.k{border:0;border-radius:10px;background:linear-gradient(#41464b,#2c3034);color:#eef0ec;font-size:15px;font-weight:500;box-shadow:0 3px 0 #15181a,0 1px 0 rgba(255,255,255,.18) inset;min-height:44px}
+.k:active{transform:translateY(2px);box-shadow:0 1px 0 #15181a}
+.k.run{background:linear-gradient(#26a454,#1b7f40);box-shadow:0 3px 0 #0f4f27}
+.k.stop{background:linear-gradient(#d8443a,#ae2d25);box-shadow:0 3px 0 #6a1712}
+.k.esc{font-size:13px}
+.hint{font-size:13px;color:#4a4f53;margin:10px 2px 0}
+@media(max-width:420px){.keys{grid-template-columns:repeat(3,minmax(0,1fr)) 6px minmax(0,1.2fr)}}
+</style>
+<main class="wrap stage">
+  <section aria-label="Controller front panel">
+    <div class="box">
+      <div class="brand"><b>MW-16 Pro</b><span>Multi-wire irrigation controller</span></div>
+      <div class="bezel"><canvas id="lcd" width="480" height="272" aria-label="Controller display"></canvas></div>
+      <div class="leds">
+        <span class="led g" id="ledPwr"><i></i><span>Power</span></span>
+        <span class="led y" id="ledPump"><i></i><span>Pump</span></span>
+        <span class="led b" id="ledRain"><i></i><span>Rain</span></span>
+        <span class="led r" id="ledAlarm"><i></i><span>Alarm</span></span>
+      </div>
+      <div class="keys" id="keys">
+        <span></span><button class="k" data-k="up" aria-label="Up">▲</button><span></span><span></span><button class="k run" data-k="run">RUN</button>
+        <button class="k" data-k="left" aria-label="Left">◀</button><button class="k" data-k="ok">OK</button><button class="k" data-k="right" aria-label="Right">▶</button><span></span><button class="k stop" data-k="stop">STOP</button>
+        <button class="k esc" data-k="esc">ESC</button><button class="k" data-k="down" aria-label="Down">▼</button><span></span><span></span><span></span>
+      </div>
+      <p class="hint">OK opens the menu. Keyboard works too: arrows, Enter, Esc, R to run, S to stop.</p>
+    </div>
+  </section>
+
+<style>
+.wiring{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(14px,2vw,20px)}
+.wiring h2,.tabs h2{font-size:20px;margin:0 0 4px;font-weight:600}
+.wiring .note{margin:0 0 14px;color:var(--mute);font-size:14px}
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;background:#1c6b3d;padding:8px;border-radius:8px}
+@media(max-width:520px){.strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.t{background:#23854b;border-radius:5px;padding:6px 4px 5px;text-align:center;color:#e9f6ee;font:500 13px/1.2 "IBM Plex Mono",monospace;box-shadow:0 -2px 0 #145230 inset}
+.t i{display:block;width:12px;height:12px;border-radius:50%;margin:0 auto 4px;background:#0f3b22;box-shadow:0 0 0 2px #0b2c19 inset}
+.t.on i{background:#7dff8a;box-shadow:0 0 9px #7dff8a}
+.t.hold i{background:#ffd34d;box-shadow:0 0 6px #ffd34d}
+.t small{display:block;font-size:11px;opacity:.85;min-height:13px}
+.relays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.inputs{display:grid;gap:14px;margin-top:18px}
+.row{display:grid;grid-template-columns:8.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center}
+.row label{font-weight:500}
+.row output{font:500 15px "IBM Plex Mono",monospace;text-align:right}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:44px}
+.tog{justify-self:start;border:1px solid var(--line);background:var(--bg);border-radius:999px;min-height:40px;padding:0 16px}
+.tog[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.flowbar{height:12px;border-radius:6px;background:var(--bg);border:1px solid var(--line);overflow:hidden;position:relative}
+.flowbar b{position:absolute;inset:0 auto 0 0;background:var(--acc);transition:width .2s}
+.flowbar s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);text-decoration:none}
+</style>
+  <section class="wiring" aria-label="Field wiring">
+    <h2>Field wiring</h2>
+    <p class="note">Output terminals light when a 24 VAC valve is energised; yellow means held by rain or wind. Change the inputs to see how the firmware reacts.</p>
+    <div class="strip" id="strip"></div>
+    <div class="strip relays" id="relays"></div>
+    <div class="inputs">
+      <div class="row"><label for="rain">Rain sensor</label><button class="tog" id="rain" aria-pressed="false">Dry</button><output id="rainO">open</output></div>
+      <div class="row"><label for="wind">Wind speed</label><input type="range" id="wind" min="0" max="80" step="1" value="8"><output id="windO">8 km/h</output></div>
+      <div class="row"><label for="leak">Extra flow</label><input type="range" id="leak" min="0" max="300" step="5" value="0"><output id="leakO">0 L/m</output></div>
+      <div class="row"><label for="rstop">Remote stop</label><button class="tog" id="rstop" aria-pressed="false">Off</button><output></output></div>
+      <div class="row"><span style="font-weight:500">Flow meter</span><div class="flowbar" title="Measured flow, with the expected flow marked"><b id="fbar"></b><s id="fexp"></s></div><output id="flowO">0 L/m</output></div>
+    </div>
+    <p class="note" style="margin:12px 0 0">Extra flow stands for a burst pipe or a valve stuck open. With valves running, more than 150% of the expected flow for 20 s shuts everything down; with all valves shut, any flow over 5 L/min for 60 s raises a leak alarm.</p>
+  </section>
+</main>
+
+<style>
+.tabs{padding-block:6px 48px}
+.tablist{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:18px}
+.tablist button{border:0;background:none;min-height:46px;padding:0 14px;font-size:16px;border-bottom:3px solid transparent;color:var(--mute)}
+.tablist button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+[role=tabpanel][hidden]{display:none}
+/* web app */
+.app{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.apphead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;background:var(--acc);color:#fff}
+.apphead b{font-size:18px}
+.apphead span{font:500 15px "IBM Plex Mono",monospace}
+.appbody{padding:18px;display:grid;gap:18px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:640px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi small{display:block;color:var(--mute);font-size:13px}
+.kpi strong{font-size:26px;font-weight:600;line-height:1.2}
+.kpi.alarm{background:var(--bad);border-color:var(--bad);color:#fff}.kpi.alarm small{color:#fff}
+.progs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.pc{border:1px solid var(--line);border-radius:12px;padding:12px}
+.pc h3{margin:0;font-size:17px;display:flex;justify-content:space-between;gap:8px}
+.pc p{margin:4px 0 10px;color:var(--mute);font-size:14px}
+.st{font-size:13px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--bg)}
+.st.R{background:var(--ok);color:#fff}.st.P{background:var(--warn);color:#1b1b1b}.st.Q{background:var(--acc);color:#fff}
+.pc .acts{display:flex;gap:8px}
+.pc .acts button{flex:1}
+.vgrid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+@media(max-width:640px){.vgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.vc{border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center;font-size:13px;min-height:44px;background:var(--bg)}
+.vc.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.vc.hold{background:var(--warn);border-color:var(--warn);color:#1b1b1b}
+.budget{display:grid;grid-template-columns:auto minmax(0,1fr) 4.5em;gap:12px;align-items:center}
+.loglist{list-style:none;margin:0;padding:0;font:14px/1.6 "IBM Plex Mono",monospace;max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.loglist li b{font-weight:500;color:var(--mute);margin-right:10px}
+.app h4{margin:0 0 8px;font-size:15px}
+/* console */
+.con{background:#0f1214;color:#d7f5dc;border-radius:14px;padding:14px;font:14px/1.55 "IBM Plex Mono",monospace}
+.con pre{margin:0;height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.con form{display:flex;gap:8px;margin-top:10px}
+.con input{flex:1;background:#1b2023;border:1px solid #33403a;border-radius:8px;color:#d7f5dc;padding:8px 10px;font:16px "IBM Plex Mono",monospace;min-height:44px}
+.con button,.quick button{background:#1f6f3e;color:#fff;border:0;border-radius:8px;padding:0 14px;min-height:44px}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.quick button{background:#2a3236;font:13px "IBM Plex Mono",monospace}
+/* firmware */
+.files{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.files button{border:1px solid var(--line);background:var(--panel);border-radius:8px;min-height:40px;padding:0 12px;font:14px "IBM Plex Mono",monospace}
+.files button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.code{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.codehead{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px;color:var(--mute);gap:8px;flex-wrap:wrap}
+.code pre{margin:0;padding:14px;font:13.5px/1.55 "IBM Plex Mono",monospace;max-height:620px;overflow:auto}
+.c-com{color:light-dark(#6b737a,#8b949b)}.c-kw{color:light-dark(#9b1c75,#f08bd2)}.c-str{color:light-dark(#0d7a3a,#7fd99a)}.c-num{color:light-dark(#0b5bb5,#8fc2ff)}.c-pp{color:light-dark(#a05a00,#f0b866)}
+.fwnote{color:var(--mute);font-size:15px;max-width:75ch}
+</style>
+<section class="wrap tabs" aria-label="Remote access and firmware">
+  <div class="tablist" role="tablist">
+    <button role="tab" id="t-web" aria-controls="p-web" aria-selected="true">Web app</button>
+    <button role="tab" id="t-con" aria-controls="p-con" aria-selected="false">Serial console</button>
+    <button role="tab" id="t-fw" aria-controls="p-fw" aria-selected="false">Firmware (C++)</button>
+  </div>
+
+  <div role="tabpanel" id="p-web" aria-labelledby="t-web">
+    <div class="app">
+      <div class="apphead"><b>Remote monitor · Nursery site</b><span id="wTime">Mon 06:04:00</span></div>
+      <div class="appbody">
+        <div class="kpis">
+          <div class="kpi" id="kFlow"><small>Flow now</small><strong>0 L/m</strong></div>
+          <div class="kpi" id="kOpen"><small>Valves open</small><strong>0 / 6</strong></div>
+          <div class="kpi" id="kWx"><small>Weather</small><strong>Dry</strong></div>
+          <div class="kpi" id="kAlarm"><small>Alarm</small><strong>None</strong></div>
+        </div>
+        <div><h4>Programs</h4><div class="progs" id="wProgs"></div></div>
+        <div><h4>Valves</h4><div class="vgrid" id="wValves"></div></div>
+        <div class="budget"><label for="wBudget"><b>Water budget</b></label><input type="range" id="wBudget" min="0" max="250" step="10" value="100"><output id="wBudgetO">100%</output></div>
+        <div><h4>Event log</h4><ul class="loglist" id="wLog"></ul></div>
+      </div>
+    </div>
+    <p class="fwnote">This dashboard only talks to the controller through the text protocol (STATUS, PROG, START, BUDGET, LOG), exactly as a remote app would over Ethernet or a cellular link.</p>
+  </div>
+
+  <div role="tabpanel" id="p-con" aria-labelledby="t-con" hidden>
+    <div class="con">
+      <pre id="conOut" aria-live="polite"></pre>
+      <form id="conForm"><input id="conIn" autocomplete="off" spellcheck="false" placeholder="Type a command, e.g. STATUS" aria-label="Command"><button>Send</button></form>
+      <div class="quick" id="quick"></div>
+    </div>
+    <p class="fwnote">Commands: STATUS · PROG n · START n · STOP n|ALL · MAN valve seconds · ENABLE n 0|1 · BUDGET pct · CLEAR · LOG n · TIME day hh:mm (day 1 = Monday) · FACTORY. Each line gets one JSON reply.</p>
+  </div>
+
+  <div role="tabpanel" id="p-fw" aria-labelledby="t-fw" hidden>
+    <p class="fwnote">Written in the style of microcontroller firmware: fixed-size arrays and no heap, a hardware abstraction layer, a once-a-second tick from the main loop, a state machine per program, CRC-checked settings in non-volatile memory and a watchdog. It builds with GCC and Clang and passes 45 unit tests. The page above runs a line-for-line JavaScript port; here the non-volatile memory is this browser's local storage, so settings you change survive Power cycle and a reload.</p>
+    <div class="files" id="files"></div>
+    <div class="code"><div class="codehead"><span id="fname"></span><button class="btn" id="copy">Copy</button></div><pre><code id="codeView"></code></pre></div>
+  </div>
+</section>
+
+<script>
+{
+const SRC={"src/controller.cpp": "/**\n * @file controller.cpp\n * @brief Scheduler, program state machine, flow protection and output driving.\n */\n#include \"controller.h\"\n#include \"settings.h\"\n#include \"site_defaults.h\"\n\nconst char* eventName(uint8_t code) {\n    static const char* const names[EV_COUNT] = {\n        \"Power up\",      \"Program start\", \"Program end\",     \"Program stopped\", \"Valve on\",  \"Valve off\",\n        \"Rain hold\",     \"Wind hold\",     \"Resumed\",         \"LEAK ALARM\",      \"HIGH FLOW\", \"Manual run\",\n        \"Alarm cleared\", \"Queued\",        \"Defaults loaded\", \"NV error\"\n    };\n    return code < EV_COUNT ? names[code] : \"?\";\n}\n\nController::Controller(Hal& hal)\n    : alarm(ALARM_NONE), hal_(hal), lastMs_(0), rain_(false), wind_(0), flow_(0), leakTimer_(0),\n      highFlowTimer_(0) {\n    memset(&settings, 0, sizeof settings);\n    memset(&clock, 0, sizeof clock);\n    log.clear();\n    resetRunState();\n}\n\nvoid Controller::begin() {\n    log.clear();\n    clock.day = 0;\n    clock.minute = 6 * 60;\n    clock.second = 0;\n    resetRunState();\n    alarm = ALARM_NONE;\n    lastMs_ = hal_.millis();\n    log.add(clock, EV_POWER_UP, 0);\n\n    // A blank or corrupt block (first boot, or a write cut short by a power\n    // failure) must never leave the controller without programs.\n    if (!loadSettings(hal_, settings)) {\n        loadFactoryDefaults(settings);\n        log.add(clock, EV_DEFAULTS_LOADED, 0);\n        persist();\n    }\n    driveOutputs();\n}\n\nvoid Controller::resetRunState() {\n    for (uint8_t v = 0; v < NUM_VALVES; v++) {\n        valves[v].on = false;\n        valves[v].remaining = 0;\n        valves[v].owner = OWNER_NONE;\n    }\n    for (uint8_t p = 0; p < NUM_PROGRAMS; p++) {\n        runs[p].state = P_IDLE;\n        runs[p].nextStep = 0;\n        runs[p].active = 0;\n    }\n    leakTimer_ = highFlowTimer_ = 0;\n}\n\nvoid Controller::persist() {\n    if (!saveSettings(hal_, settings)) log.add(clock, EV_NV_ERROR, 0);\n}\n\n// ---------------------------------------------------------------- main loop\nvoid Controller::update() {\n    hal_.kickWatchdog();\n    uint32_t now = hal_.millis();\n    while ((uint32_t)(now - lastMs_) >= 1000) { // unsigned maths survives millis() wrap\n        lastMs_ += 1000;\n        tickSecond();\n    }\n}\n\nvoid Controller::tickSecond() {\n    bool newMinute = false;\n    if (++clock.second >= 60) {\n        clock.second = 0;\n        newMinute = true;\n        if (++clock.minute >= 24 * 60) {\n            clock.minute = 0;\n            clock.day = (uint8_t)((clock.day + 1) % 7);\n        }\n    }\n    readSensors();\n    if (newMinute) checkStarts();\n    serviceValves();\n    runPrograms();\n    checkFlow();\n    driveOutputs();\n}\n\nvoid Controller::readSensors() {\n    rain_ = hal_.readInput(IN_RAIN);\n    wind_ = hal_.windSpeedKph();\n    flow_ = hal_.flowLpm();\n    if (hal_.readInput(IN_REMOTE_STOP) && openCount() > 0) stopAll();\n}\n\n// ---------------------------------------------------------------- scheduling\nvoid Controller::checkStarts() {\n    for (uint8_t p = 0; p < NUM_PROGRAMS; p++) {\n        const ProgramConfig& pc = settings.programs[p];\n        if (!pc.enabled || !(pc.dayMask & (1 << clock.day))) continue;\n        for (uint8_t s = 0; s < MAX_STARTS; s++)\n            if (pc.starts[s] == clock.minute) {\n                startProgram(p);\n                break;\n            }\n    }\n}\n\nbool Controller::startProgram(uint8_t p) {\n    if (p >= NUM_PROGRAMS || settings.programs[p].numSteps == 0) return false;\n    ProgramRun& run = runs[p];\n    if (run.state != P_IDLE) return false; // already active: ignore the overlap\n    run.state = P_QUEUED;\n    run.nextStep = 0;\n    run.active = 0;\n    log.add(clock, EV_QUEUED, (int16_t)(p + 1));\n    return true;\n}\n\nbool Controller::isHeld(uint8_t p) const {\n    const ProgramConfig& pc = settings.programs[p];\n    if (pc.rainInhibit && rain_) return true;\n    if (pc.windLimitKph && wind_ > pc.windLimitKph) return true;\n    return false;\n}\n\n// Program state machine:  IDLE -> QUEUED -> RUNNING <-> PAUSED -> IDLE\nvoid Controller::runPrograms() {\n    for (uint8_t p = 0; p < NUM_PROGRAMS; p++) {\n        const ProgramConfig& pc = settings.programs[p];\n        ProgramRun& run = runs[p];\n        if (run.state == P_IDLE) continue;\n\n        if (isHeld(p)) {\n            if (run.state == P_RUNNING) {\n                for (uint8_t v = 0; v < NUM_VALVES; v++)\n                    if (valves[v].owner == p && valves[v].on) closeValve(v, true); // keep time left\n                run.state = P_PAUSED;\n                log.add(clock, (pc.rainInhibit && rain_) ? EV_RAIN_HOLD : EV_WIND_HOLD, (int16_t)(p + 1));\n            }\n            continue;\n        }\n        if (run.state == P_PAUSED) {\n            run.state = P_RUNNING;\n            log.add(clock, EV_RESUME, (int16_t)(p + 1));\n        }\n\n        // 1. reopen this program's valves that were held with time remaining\n        for (uint8_t v = 0; v < NUM_VALVES && openCount() < MAX_PARALLEL; v++)\n            if (valves[v].owner == p && !valves[v].on && valves[v].remaining > 0)\n                openValve(v, valves[v].remaining, (int8_t)p);\n\n        // 2. start further steps, within the program's and the system's parallel limits\n        while (run.active < pc.parallel && run.nextStep < pc.numSteps && openCount() < MAX_PARALLEL) {\n            const Step& st = pc.steps[run.nextStep];\n            uint32_t secs = (uint32_t)st.seconds * settings.budgetPct / 100;\n            if (secs == 0) { // budget 0 %: skip this step\n                run.nextStep++;\n                continue;\n            }\n            if (valves[st.valve].owner != OWNER_NONE) break; // valve busy: wait\n            if (run.state == P_QUEUED) {\n                run.state = P_RUNNING;\n                log.add(clock, EV_PROG_START, (int16_t)(p + 1));\n            }\n            openValve(st.valve, (uint16_t)secs, (int8_t)p);\n            run.active++;\n            run.nextStep++;\n        }\n\n        if (run.active == 0 && run.nextStep >= pc.numSteps) { // every step done\n            if (run.state == P_RUNNING) log.add(clock, EV_PROG_END, (int16_t)(p + 1));\n            run.state = P_IDLE;\n        }\n    }\n}\n\nvoid Controller::serviceValves() {\n    for (uint8_t v = 0; v < NUM_VALVES; v++) {\n        ValveState& vs = valves[v];\n        if (!vs.on) continue;\n        if (vs.remaining > 0) vs.remaining--;\n        if (vs.remaining == 0) {\n            int8_t owner = vs.owner;\n            closeValve(v, false);\n            if (owner >= 0 && runs[owner].active > 0) runs[owner].active--;\n        }\n    }\n}\n\n// ---------------------------------------------------------------- valves\nvoid Controller::openValve(uint8_t v, uint16_t seconds, int8_t owner) {\n    valves[v].on = true;\n    valves[v].remaining = seconds;\n    valves[v].owner = owner;\n    log.add(clock, EV_VALVE_ON, (int16_t)(v + 1));\n}\n\nvoid Controller::closeValve(uint8_t v, bool keepTime) {\n    if (valves[v].on) log.add(clock, EV_VALVE_OFF, (int16_t)(v + 1));\n    valves[v].on = false;\n    if (!keepTime) {\n        valves[v].remaining = 0;\n        valves[v].owner = OWNER_NONE;\n    }\n}\n\nbool Controller::manualValve(uint8_t v, uint16_t seconds) {\n    if (v >= NUM_VALVES || seconds == 0) return false;\n    if (valves[v].on) {\n        valves[v].remaining = seconds;\n        return true;\n    } // extend a running valve\n    if (valves[v].owner != OWNER_NONE || openCount() >= MAX_PARALLEL) return false;\n    openValve(v, seconds, OWNER_MANUAL);\n    log.add(clock, EV_MANUAL, (int16_t)(v + 1));\n    driveOutputs();\n    return true;\n}\n\nvoid Controller::stopProgram(uint8_t p) {\n    if (p >= NUM_PROGRAMS) return;\n    ProgramRun& run = runs[p];\n    for (uint8_t v = 0; v < NUM_VALVES; v++)\n        if (valves[v].owner == p) closeValve(v, false);\n    if (run.state != P_IDLE) log.add(clock, EV_PROG_STOPPED, (int16_t)(p + 1));\n    run.state = P_IDLE;\n    run.active = 0;\n    driveOutputs();\n}\n\nvoid Controller::stopAll() {\n    for (uint8_t p = 0; p < NUM_PROGRAMS; p++) stopProgram(p);\n    for (uint8_t v = 0; v < NUM_VALVES; v++) closeValve(v, false);\n    driveOutputs();\n}\n\nuint8_t Controller::openCount() const {\n    uint8_t n = 0;\n    for (uint8_t v = 0; v < NUM_VALVES; v++) n = (uint8_t)(n + valves[v].on);\n    return n;\n}\n\nuint16_t Controller::expectedFlow() const {\n    uint16_t lpm = 0;\n    for (uint8_t v = 0; v < NUM_VALVES; v++)\n        if (valves[v].on) lpm = (uint16_t)(lpm + settings.valves[v].expectedLpm);\n    return lpm;\n}\n\n// ---------------------------------------------------------------- flow protection\nvoid Controller::checkFlow() {\n    if (openCount() == 0) {\n        highFlowTimer_ = 0;\n        leakTimer_ = (flow_ > LEAK_LPM_LIMIT) ? (uint16_t)(leakTimer_ + 1) : 0;\n        if (leakTimer_ == LEAK_SECONDS && alarm != ALARM_LEAK) {\n            alarm = ALARM_LEAK;\n            log.add(clock, EV_LEAK_ALARM, (int16_t)flow_);\n        }\n        return;\n    }\n    leakTimer_ = 0;\n    uint16_t expected = expectedFlow();\n    bool high = expected > 0 && (uint32_t)flow_ * 100 > (uint32_t)expected * HIGH_FLOW_PCT;\n    highFlowTimer_ = high ? (uint16_t)(highFlowTimer_ + 1) : 0;\n    if (highFlowTimer_ >= HIGH_FLOW_SECONDS) { // likely a burst pipe: shut everything\n        alarm = ALARM_HIGH_FLOW;\n        log.add(clock, EV_HIGH_FLOW, (int16_t)flow_);\n        stopAll();\n        highFlowTimer_ = 0;\n    }\n}\n\nvoid Controller::clearAlarm() {\n    if (alarm != ALARM_NONE) log.add(clock, EV_ALARM_CLEARED, 0);\n    alarm = ALARM_NONE;\n    leakTimer_ = highFlowTimer_ = 0;\n    driveOutputs();\n}\n\n// ---------------------------------------------------------------- settings\nvoid Controller::setBudget(uint16_t pct) {\n    settings.budgetPct = pct > MAX_BUDGET_PCT ? MAX_BUDGET_PCT : pct;\n    persist();\n}\n\nbool Controller::setProgramEnabled(uint8_t p, bool on) {\n    if (p >= NUM_PROGRAMS) return false;\n    settings.programs[p].enabled = on;\n    persist();\n    return true;\n}\n\nvoid Controller::factoryReset() {\n    stopAll();\n    loadFactoryDefaults(settings);\n    log.add(clock, EV_DEFAULTS_LOADED, 0);\n    persist();\n}\n\nvoid Controller::setClock(uint8_t day, uint16_t minute) {\n    clock.day = (uint8_t)(day % 7);\n    clock.minute = (uint16_t)(minute % (24 * 60));\n    clock.second = 0;\n}\n\nvoid Controller::driveOutputs() {\n    bool any = false;\n    for (uint8_t v = 0; v < NUM_VALVES; v++) {\n        hal_.setOutput((uint8_t)(OUT_VALVE_FIRST + v), valves[v].on);\n        any = any || valves[v].on;\n    }\n    hal_.setOutput(OUT_PUMP, any);\n    hal_.setOutput(OUT_MASTER, any);\n    hal_.setOutput(OUT_ALARM_LED, alarm != ALARM_NONE);\n}\n", "src/controller.h": "/**\n * @file controller.h\n * @brief The irrigation scheduler: program state machines, valve timing,\n * sensor holds, flow protection and output driving.\n *\n * Call update() from the main loop as often as possible. It does its work once\n * per elapsed second, measured from Hal::millis(), so a slow loop never loses\n * time and a fast loop never double-counts it.\n */\n#pragma once\n#include \"hal.h\"\n#include \"model.h\"\n\nenum Alarm : uint8_t { ALARM_NONE, ALARM_LEAK, ALARM_HIGH_FLOW };\n\nclass Controller {\n  public:\n    explicit Controller(Hal& hal);\n\n    /// Power-up: load settings (or factory defaults), reset run state, log it.\n    void begin();\n\n    /// Main-loop hook. Kicks the watchdog and runs one tick per elapsed second.\n    void update();\n\n    // ---- commands (from the keypad, the comms port or the web app) --------\n    bool startProgram(uint8_t p); ///< false if out of range, empty or already active\n    void stopProgram(uint8_t p);\n    void stopAll();\n    bool manualValve(uint8_t v, uint16_t seconds); ///< false if busy or at the parallel limit\n    void setBudget(uint16_t pct);                  ///< clamps to MAX_BUDGET_PCT and saves\n    bool setProgramEnabled(uint8_t p, bool on);    ///< saves; false if out of range\n    void factoryReset();                           ///< stops everything, restores defaults, saves\n    void clearAlarm();\n    void setClock(uint8_t day, uint16_t minute);\n\n    // ---- read-only views for the display and comms --------------------------\n    uint8_t openCount() const;\n    uint16_t expectedFlow() const;\n    bool rainWet() const { return rain_; }\n    uint16_t wind() const { return wind_; }\n    uint16_t flow() const { return flow_; }\n    bool pumpOn() const { return openCount() > 0; }\n    bool isHeld(uint8_t p) const;\n\n    Settings settings;             ///< persisted configuration\n    ValveState valves[NUM_VALVES]; ///< live valve state\n    ProgramRun runs[NUM_PROGRAMS]; ///< live program state\n    Clock clock;\n    EventLog log;\n    Alarm alarm;\n\n  private:\n    void tickSecond();\n    void readSensors();\n    void checkStarts();\n    void serviceValves();\n    void runPrograms();\n    void checkFlow();\n    void driveOutputs();\n    void openValve(uint8_t v, uint16_t seconds, int8_t owner);\n    void closeValve(uint8_t v, bool keepTime);\n    void resetRunState();\n    void persist();\n\n    Hal& hal_;\n    uint32_t lastMs_;\n    bool rain_;\n    uint16_t wind_;\n    uint16_t flow_;\n    uint16_t leakTimer_;\n    uint16_t highFlowTimer_;\n};\n", "src/model.h": "/**\n * @file model.h\n * @brief The controller's data: stored settings, live run state, clock and event log.\n *\n * Settings (what the grower configured) are kept apart from run state (what is\n * happening now). Settings are saved to non-volatile memory and survive a power\n * cut; run state is rebuilt from scratch at power-up. Mixing the two would mean\n * either saving fast-changing data to flash (which wears it out) or losing the\n * grower's programs when the power drops.\n */\n#pragma once\n#include <stdint.h>\n#include <string.h>\n#include \"config.h\"\n\n// ------------------------------------------------------------------ settings (persisted)\n\n/** Fixed properties of one valve output. */\nstruct ValveConfig {\n    char name[NAME_LEN];\n    uint16_t expectedLpm; ///< nominal flow, learnt at commissioning\n};\n\n/** One valve in a program's run order. */\nstruct Step {\n    uint8_t valve;    ///< 0-based valve index\n    uint16_t seconds; ///< base run time before the water budget is applied\n};\n\n/** What a program should do. */\nstruct ProgramConfig {\n    char name[NAME_LEN];\n    bool enabled;\n    uint8_t dayMask;             ///< bit 0 = Monday ... bit 6 = Sunday\n    uint16_t starts[MAX_STARTS]; ///< minutes after midnight, NO_START if unused\n    Step steps[MAX_STEPS];\n    uint8_t numSteps;\n    uint8_t parallel;      ///< how many of this program's valves may run together\n    bool rainInhibit;      ///< hold while the rain sensor is wet\n    uint16_t windLimitKph; ///< hold while wind is above this (0 = ignore)\n};\n\n/**\n * The block saved to non-volatile memory. magic and version identify a block\n * this firmware can read; crc detects corruption (a write interrupted by a\n * power cut, or a worn flash cell). crc must stay the last member.\n */\nstruct Settings {\n    uint16_t magic;\n    uint16_t version;\n    uint16_t budgetPct; ///< water budget, 0..MAX_BUDGET_PCT\n    ValveConfig valves[NUM_VALVES];\n    ProgramConfig programs[NUM_PROGRAMS];\n    uint16_t crc;\n};\n\n// ------------------------------------------------------------------ run state (RAM only)\n\n#define OWNER_NONE   -2\n#define OWNER_MANUAL -1\n\n/** Live state of one valve output. */\nstruct ValveState {\n    bool on;\n    uint16_t remaining; ///< seconds left; may be > 0 while off if the run is on hold\n    int8_t owner;       ///< program index, OWNER_MANUAL or OWNER_NONE\n};\n\n/** Program state machine: IDLE -> QUEUED -> RUNNING <-> PAUSED -> IDLE. */\nenum ProgState : uint8_t { P_IDLE, P_QUEUED, P_RUNNING, P_PAUSED };\n\nstruct ProgramRun {\n    ProgState state;\n    uint8_t nextStep; ///< next step not yet started\n    uint8_t active;   ///< steps started and not yet finished\n};\n\n/** Software real-time clock, advanced once a second. */\nstruct Clock {\n    uint8_t day;     ///< 0 = Monday\n    uint16_t minute; ///< minutes after midnight\n    uint8_t second;\n};\n\n// ------------------------------------------------------------------ event log\n\n/** Event codes. Append new codes at the end: stored logs and the web app rely on the numbers. */\nenum EventCode : uint8_t {\n    EV_POWER_UP,\n    EV_PROG_START,\n    EV_PROG_END,\n    EV_PROG_STOPPED,\n    EV_VALVE_ON,\n    EV_VALVE_OFF,\n    EV_RAIN_HOLD,\n    EV_WIND_HOLD,\n    EV_RESUME,\n    EV_LEAK_ALARM,\n    EV_HIGH_FLOW,\n    EV_MANUAL,\n    EV_ALARM_CLEARED,\n    EV_QUEUED,\n    EV_DEFAULTS_LOADED,\n    EV_NV_ERROR,\n    EV_COUNT\n};\n\nstruct Event {\n    uint8_t day;\n    uint16_t minute;\n    uint8_t second;\n    uint8_t code;\n    int16_t arg;\n};\n\n/** Fixed-size ring buffer: when full, the oldest entry is overwritten. */\nstruct EventLog {\n    Event items[LOG_SIZE];\n    uint8_t head;  ///< where the next entry goes\n    uint8_t count; ///< entries held, up to LOG_SIZE\n\n    void clear() { memset(this, 0, sizeof(*this)); }\n    void add(const Clock& c, uint8_t code, int16_t arg) {\n        items[head].day = c.day;\n        items[head].minute = c.minute;\n        items[head].second = c.second;\n        items[head].code = code;\n        items[head].arg = arg;\n        head = (uint8_t)((head + 1) % LOG_SIZE);\n        if (count < LOG_SIZE) count++;\n    }\n    /// i = 0 is the newest entry.\n    const Event& recent(uint8_t i) const { return items[(head + LOG_SIZE - 1 - i) % LOG_SIZE]; }\n};\n\nconst char* eventName(uint8_t code);\n", "src/settings.cpp": "/**\n * @file settings.cpp\n * @brief CRC-protected settings storage.\n */\n#include \"settings.h\"\n\n// The whole block must fit the space reserved for it.\nstatic_assert(sizeof(Settings) <= NV_SIZE, \"Settings no longer fits in NV_SIZE\");\n\nuint16_t crc16(const uint8_t* data, size_t len) {\n    uint16_t crc = 0xFFFF;\n    for (size_t i = 0; i < len; i++) {\n        crc ^= (uint16_t)(data[i] << 8);\n        for (uint8_t b = 0; b < 8; b++)\n            crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);\n    }\n    return crc;\n}\n\n// The CRC covers every byte before the crc field, padding included. Settings\n// are always built from a zeroed struct (see loadFactoryDefaults), so padding\n// bytes are deterministic.\nstatic uint16_t blockCrc(const Settings& s) {\n    return crc16(reinterpret_cast<const uint8_t*>(&s), offsetof(Settings, crc));\n}\n\nvoid settingsSeal(Settings& s) {\n    s.magic = SETTINGS_MAGIC;\n    s.version = SETTINGS_VERSION;\n    s.crc = blockCrc(s);\n}\n\nbool settingsValid(const Settings& s) {\n    return s.magic == SETTINGS_MAGIC && s.version == SETTINGS_VERSION && s.crc == blockCrc(s);\n}\n\nbool loadSettings(Hal& hal, Settings& s) {\n    Settings tmp;                                                   // read into a scratch copy so a bad\n    if (!hal.nvRead(SETTINGS_ADDR, &tmp, sizeof tmp)) return false; // block never\n    if (!settingsValid(tmp)) return false;                          // reaches s\n    s = tmp;\n    return true;\n}\n\nbool saveSettings(Hal& hal, Settings& s) {\n    settingsSeal(s);\n    return hal.nvWrite(SETTINGS_ADDR, &s, sizeof s);\n}\n", "src/comms.cpp": "/**\n * @file comms.cpp\n * @brief Parser and JSON replies for the command protocol.\n *\n * Replies are built with snprintf into a caller-supplied buffer: no heap, and a\n * reply that would overflow is truncated rather than corrupting memory.\n */\n#include \"comms.h\"\n#include <ctype.h>\n#include <stdarg.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\nstatic const char* const DAYS[7] = { \"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\" };\nstatic const char STATE_CH[4] = { 'I', 'Q', 'R', 'P' }; // idle, queued, running, paused\n\nvoid formatTime(const Clock& c, char* out, size_t len) {\n    snprintf(out, len, \"%s %02u:%02u:%02u\", DAYS[c.day % 7], (unsigned)(c.minute / 60),\n             (unsigned)(c.minute % 60), (unsigned)c.second);\n}\n\nstatic const char* alarmName(Alarm a) {\n    return a == ALARM_LEAK ? \"leak\" : a == ALARM_HIGH_FLOW ? \"high_flow\" : \"none\";\n}\n\n// Appends to a reply being built, tracking the used length and never overflowing.\n// The format attribute lets GCC and Clang check each call's arguments against its format string.\nstatic void append(char* out, size_t len, size_t& used, const char* fmt, ...)\n    __attribute__((format(printf, 4, 5)));\nstatic void append(char* out, size_t len, size_t& used, const char* fmt, ...) {\n    if (used >= len) return;\n    va_list ap;\n    va_start(ap, fmt);\n    int n = vsnprintf(out + used, len - used, fmt, ap);\n    va_end(ap);\n    if (n > 0) used += (size_t)n;\n}\n\nbool Comms::handleLine(const char* line, char* out, size_t len) {\n    if (len == 0) return false;\n    char buf[64];\n    snprintf(buf, sizeof buf, \"%s\", line);\n    for (char* p = buf; *p; p++) *p = (char)toupper((unsigned char)*p);\n\n    char cmd[12] = { 0 }, arg[12] = { 0 };\n    unsigned a = 0, b = 0, c = 0;\n    if (sscanf(buf, \"%11s\", cmd) != 1) {\n        snprintf(out, len, \"{\\\"err\\\":\\\"empty\\\"}\");\n        return false;\n    }\n\n    if (!strcmp(cmd, \"STATUS\")) {\n        status(out, len);\n        return true;\n    }\n\n    if (!strcmp(cmd, \"PROG\") && sscanf(buf, \"%*s %u\", &a) == 1 && a >= 1 && a <= NUM_PROGRAMS) {\n        program((uint8_t)(a - 1), out, len);\n        return true;\n    }\n    if (!strcmp(cmd, \"START\") && sscanf(buf, \"%*s %u\", &a) == 1 && a >= 1 && a <= NUM_PROGRAMS) {\n        bool ok = ctl_.startProgram((uint8_t)(a - 1));\n        snprintf(out, len, \"{\\\"ok\\\":%s,\\\"prog\\\":%u}\", ok ? \"true\" : \"false\", a);\n        return true;\n    }\n    if (!strcmp(cmd, \"STOP\") && sscanf(buf, \"%*s %11s\", arg) == 1) {\n        if (!strcmp(arg, \"ALL\")) {\n            ctl_.stopAll();\n            snprintf(out, len, \"{\\\"ok\\\":true,\\\"stopped\\\":\\\"all\\\"}\");\n            return true;\n        }\n        a = (unsigned)atoi(arg);\n        if (a >= 1 && a <= NUM_PROGRAMS) {\n            ctl_.stopProgram((uint8_t)(a - 1));\n            snprintf(out, len, \"{\\\"ok\\\":true,\\\"stopped\\\":%u}\", a);\n            return true;\n        }\n    }\n    if (!strcmp(cmd, \"MAN\") && sscanf(buf, \"%*s %u %u\", &a, &b) == 2 && a >= 1 && a <= NUM_VALVES &&\n        b <= 0xFFFF) {\n        bool ok = ctl_.manualValve((uint8_t)(a - 1), (uint16_t)b);\n        snprintf(out, len, \"{\\\"ok\\\":%s,\\\"valve\\\":%u,\\\"secs\\\":%u}\", ok ? \"true\" : \"false\", a, b);\n        return true;\n    }\n    if (!strcmp(cmd, \"ENABLE\") && sscanf(buf, \"%*s %u %u\", &a, &b) == 2 && a >= 1 && a <= NUM_PROGRAMS &&\n        b <= 1) {\n        ctl_.setProgramEnabled((uint8_t)(a - 1), b == 1);\n        snprintf(out, len, \"{\\\"ok\\\":true,\\\"prog\\\":%u,\\\"enabled\\\":%u}\", a, b);\n        return true;\n    }\n    if (!strcmp(cmd, \"BUDGET\") && sscanf(buf, \"%*s %u\", &a) == 1) {\n        ctl_.setBudget((uint16_t)(a > MAX_BUDGET_PCT ? MAX_BUDGET_PCT : a));\n        snprintf(out, len, \"{\\\"ok\\\":true,\\\"budget\\\":%u}\", ctl_.settings.budgetPct);\n        return true;\n    }\n    if (!strcmp(cmd, \"CLEAR\")) {\n        ctl_.clearAlarm();\n        snprintf(out, len, \"{\\\"ok\\\":true}\");\n        return true;\n    }\n    if (!strcmp(cmd, \"FACTORY\")) {\n        ctl_.factoryReset();\n        snprintf(out, len, \"{\\\"ok\\\":true}\");\n        return true;\n    }\n    if (!strcmp(cmd, \"LOG\")) {\n        if (sscanf(buf, \"%*s %u\", &a) != 1) a = 5;\n        eventLog((uint8_t)(a > 10 ? 10 : a), out, len);\n        return true;\n    }\n    if (!strcmp(cmd, \"TIME\") && sscanf(buf, \"%*s %u %u:%u\", &a, &b, &c) == 3 && a >= 1 && a <= 7 && b < 24 &&\n        c < 60) {\n        ctl_.setClock((uint8_t)(a - 1), (uint16_t)(b * 60 + c));\n        snprintf(out, len, \"{\\\"ok\\\":true}\");\n        return true;\n    }\n    snprintf(out, len, \"{\\\"err\\\":\\\"bad command\\\"}\");\n    return false;\n}\n\nvoid Comms::status(char* out, size_t len) {\n    char t[16], valves[NUM_VALVES + 1], progs[NUM_PROGRAMS + 1];\n    formatTime(ctl_.clock, t, sizeof t);\n    for (uint8_t v = 0; v < NUM_VALVES; v++) valves[v] = ctl_.valves[v].on ? '1' : '0';\n    valves[NUM_VALVES] = 0;\n    for (uint8_t p = 0; p < NUM_PROGRAMS; p++) progs[p] = STATE_CH[ctl_.runs[p].state];\n    progs[NUM_PROGRAMS] = 0;\n    snprintf(out, len,\n             \"{\\\"time\\\":\\\"%s\\\",\\\"budget\\\":%u,\\\"rain\\\":%u,\\\"wind\\\":%u,\\\"flow\\\":%u,\\\"expected\\\":%u,\"\n             \"\\\"pump\\\":%u,\\\"alarm\\\":\\\"%s\\\",\\\"valves\\\":\\\"%s\\\",\\\"progs\\\":\\\"%s\\\"}\",\n             t, ctl_.settings.budgetPct, ctl_.rainWet(), ctl_.wind(), ctl_.flow(), ctl_.expectedFlow(),\n             ctl_.pumpOn(), alarmName(ctl_.alarm), valves, progs);\n}\n\nvoid Comms::program(uint8_t p, char* out, size_t len) {\n    const ProgramConfig& pc = ctl_.settings.programs[p];\n    size_t used = 0;\n    append(out, len, used, \"{\\\"prog\\\":%u,\\\"name\\\":\\\"%s\\\",\\\"enabled\\\":%u,\\\"days\\\":%u,\\\"starts\\\":[\",\n           (unsigned)(p + 1), pc.name, pc.enabled, pc.dayMask);\n    bool first = true;\n    for (uint8_t s = 0; s < MAX_STARTS; s++) {\n        if (pc.starts[s] == NO_START) continue;\n        append(out, len, used, \"%s\\\"%02u:%02u\\\"\", first ? \"\" : \",\", (unsigned)(pc.starts[s] / 60),\n               (unsigned)(pc.starts[s] % 60));\n        first = false;\n    }\n    append(out, len, used, \"],\\\"steps\\\":[\");\n    for (uint8_t i = 0; i < pc.numSteps; i++)\n        append(out, len, used, \"%s[%u,%u]\", i ? \",\" : \"\", (unsigned)(pc.steps[i].valve + 1),\n               (unsigned)pc.steps[i].seconds);\n    append(out, len, used, \"],\\\"parallel\\\":%u,\\\"rain_inhibit\\\":%u,\\\"wind_limit\\\":%u,\\\"state\\\":\\\"%c\\\"}\",\n           pc.parallel, pc.rainInhibit, pc.windLimitKph, STATE_CH[ctl_.runs[p].state]);\n}\n\nvoid Comms::eventLog(uint8_t count, char* out, size_t len) {\n    size_t used = 0;\n    append(out, len, used, \"{\\\"log\\\":[\");\n    if (count > ctl_.log.count) count = ctl_.log.count;\n    for (uint8_t i = 0; i < count; i++) {\n        const Event& e = ctl_.log.recent(i);\n        Clock c;\n        c.day = e.day;\n        c.minute = e.minute;\n        c.second = e.second;\n        char t[16];\n        formatTime(c, t, sizeof t);\n        append(out, len, used, \"%s{\\\"t\\\":\\\"%s\\\",\\\"ev\\\":\\\"%s\\\",\\\"arg\\\":%d}\", i ? \",\" : \"\", t,\n               eventName(e.code), e.arg);\n    }\n    append(out, len, used, \"]}\");\n}\n", "src/hal.h": "/**\n * @file hal.h\n * @brief Hardware abstraction layer (HAL).\n *\n * The controller logic talks only to this interface. On the real board it is\n * backed by GPIO, a pulse counter, an EEPROM or flash page and a watchdog\n * timer; on a PC it is backed by a simulated board (see firmware/sim) or by\n * the test double in tests/. Keeping hardware behind one interface is what\n * lets the same scheduler code run on the bench, in unit tests and on the\n * product.\n */\n#pragma once\n#include <stdint.h>\n\n/** Output channels. Valve outputs come first so a valve index maps straight to a channel. */\nenum OutputId : uint8_t {\n    OUT_VALVE_FIRST = 0, ///< 0..15 = valve outputs\n    OUT_PUMP = 16,       ///< pump start relay\n    OUT_MASTER = 17,     ///< master valve\n    OUT_ALARM_LED = 18,\n    OUT_COUNT\n};\n\n/** Digital inputs (dry contacts). */\nenum InputId : uint8_t {\n    IN_RAIN = 0,    ///< rain sensor\n    IN_REMOTE_STOP, ///< remote stop / interlock\n    IN_COUNT\n};\n\nclass Hal {\n  public:\n    virtual ~Hal() {}\n\n    /// Milliseconds since power-up. Allowed to wrap at 2^32 (about 49.7 days).\n    virtual uint32_t millis() = 0;\n\n    virtual void setOutput(uint8_t id, bool on) = 0;\n    virtual bool readInput(uint8_t id) = 0;\n    virtual uint16_t windSpeedKph() = 0; ///< anemometer, scaled from pulse frequency\n    virtual uint16_t flowLpm() = 0;      ///< flow meter, scaled from pulse count\n\n    /// Non-volatile memory (EEPROM or a flash page). Return false on a hardware error.\n    virtual bool nvRead(uint16_t addr, void* buf, uint16_t len) = 0;\n    virtual bool nvWrite(uint16_t addr, const void* buf, uint16_t len) = 0;\n\n    /// Must be called regularly, or the watchdog timer resets the microcontroller.\n    virtual void kickWatchdog() = 0;\n};\n", "src/comms.h": "/**\n * @file comms.h\n * @brief Line-based command protocol for the serial or Ethernet port.\n *\n * One command per line in, one single-line JSON reply out. The keypad, a PC and\n * the web app all end up calling the same Controller methods, so there is one\n * place where each action is implemented. See docs/PROTOCOL.md.\n */\n#pragma once\n#include <stddef.h>\n#include \"controller.h\"\n\nclass Comms {\n  public:\n    explicit Comms(Controller& c) : ctl_(c) {}\n\n    /// Handles one line and writes one JSON reply into out (always zero-terminated).\n    /// Returns false for an unknown or malformed command.\n    bool handleLine(const char* line, char* out, size_t outLen);\n\n  private:\n    void status(char* out, size_t len);\n    void program(uint8_t p, char* out, size_t len);\n    void eventLog(uint8_t n, char* out, size_t len);\n    Controller& ctl_;\n};\n\n/// \"Mon 06:01:12\"\nvoid formatTime(const Clock& c, char* out, size_t len);\n", "src/config.h": "/**\n * @file config.h\n * @brief Build-time limits for the MW-16 multi-wire irrigation controller.\n *\n * Everything is sized at compile time and nothing is allocated on the heap.\n * On a small microcontroller the heap fragments over months of uptime, so\n * fixed arrays make memory use predictable and visible in the map file.\n */\n#pragma once\n#include <stdint.h>\n\n#define NUM_VALVES   16 ///< valve outputs V1..V16 (24 VAC solenoids)\n#define NUM_PROGRAMS 6  ///< independent irrigation programs\n#define MAX_STEPS    16 ///< valves per program, run in any order\n#define MAX_STARTS   4  ///< automatic start times per program\n#define MAX_PARALLEL 6  ///< hydraulic limit: valves open at once, across all programs\n#define LOG_SIZE     32 ///< event log ring buffer entries\n#define NAME_LEN     12 ///< names include the terminating zero\n\n#define NO_START          0xFFFF ///< marks an unused start-time slot\n#define LEAK_LPM_LIMIT    5      ///< flow with every valve shut that counts as a leak (L/min)\n#define LEAK_SECONDS      60     ///< a leak must persist this long before the alarm\n#define HIGH_FLOW_PCT     150    ///< flow above this % of expected trips a high-flow alarm\n#define HIGH_FLOW_SECONDS 20     ///< ...if it persists this long\n#define MAX_BUDGET_PCT    250    ///< water budget ceiling\n\n#define NV_SIZE          1024   ///< bytes of non-volatile memory reserved for settings\n#define SETTINGS_ADDR    0      ///< where the settings block starts in non-volatile memory\n#define SETTINGS_MAGIC   0x4D57 ///< \"MW\": marks a block this firmware wrote\n#define SETTINGS_VERSION 1      ///< bump when the Settings layout changes\n", "src/settings.h": "/**\n * @file settings.h\n * @brief Loading and saving the Settings block in non-volatile memory.\n */\n#pragma once\n#include <stddef.h>\n#include \"hal.h\"\n#include \"model.h\"\n\n/// CRC-16/CCITT-FALSE (polynomial 0x1021, initial value 0xFFFF).\nuint16_t crc16(const uint8_t* data, size_t len);\n\n/// Sets magic, version and crc so the block can be stored.\nvoid settingsSeal(Settings& s);\n\n/// True if magic, version and crc all match.\nbool settingsValid(const Settings& s);\n\n/// Reads and checks the block. Returns false if it is missing, from another version or corrupt.\nbool loadSettings(Hal& hal, Settings& s);\n\n/// Seals and writes the block. Returns false on a hardware write error.\nbool saveSettings(Hal& hal, Settings& s);\n", "src/site_defaults.cpp": "/**\n * @file site_defaults.cpp\n * @brief Factory settings: an example nursery with tunnels, outdoor beds, a mist\n * bench and container stock. Kept apart from the scheduler so a different site\n * (or a test) can supply its own configuration without touching the logic.\n */\n#include \"site_defaults.h\"\n#include <stdio.h>\n\nstatic void setName(char* dst, const char* src) { snprintf(dst, NAME_LEN, \"%s\", src); }\n\nvoid loadFactoryDefaults(Settings& s) {\n    memset(&s, 0, sizeof s); // zero padding too, so the CRC is repeatable\n    s.budgetPct = 100;\n\n    static const uint16_t lpm[NUM_VALVES] = {\n        40, 40, 40, 40, 40, 40, 55, 55, 55, 55, 55, 55, 12, 12, 30, 30\n    };\n    for (uint8_t v = 0; v < NUM_VALVES; v++) {\n        char n[NAME_LEN];\n        snprintf(n, sizeof n, \"Zone %02u\", (unsigned)(v + 1));\n        setName(s.valves[v].name, n);\n        s.valves[v].expectedLpm = lpm[v];\n    }\n\n    struct Def {\n        const char* name;\n        uint8_t days; // bit 0 = Monday\n        uint16_t starts[MAX_STARTS];\n        uint8_t firstValve, count;\n        uint16_t secs;\n        uint8_t parallel;\n        bool rain;\n        uint16_t wind;\n    };\n    static const Def defs[NUM_PROGRAMS] = {\n        { \"Tunnels\", 0x7F, { 6 * 60, 18 * 60, NO_START, NO_START }, 0, 6, 600, 2, false, 0 },\n        { \"Beds\", 0x15, { 5 * 60 + 30, NO_START, NO_START, NO_START }, 6, 6, 900, 3, true, 30 },\n        { \"Mist bench\", 0x7F, { 10 * 60, 12 * 60, 14 * 60, 16 * 60 }, 12, 2, 120, 2, false, 0 },\n        { \"Containers\", 0x2A, { 7 * 60, NO_START, NO_START, NO_START }, 14, 2, 1200, 1, true, 0 },\n        { \"Program 5\", 0x00, { NO_START, NO_START, NO_START, NO_START }, 0, 0, 0, 1, false, 0 },\n        { \"Program 6\", 0x00, { NO_START, NO_START, NO_START, NO_START }, 0, 0, 0, 1, false, 0 },\n    };\n    for (uint8_t p = 0; p < NUM_PROGRAMS; p++) {\n        ProgramConfig& pc = s.programs[p];\n        const Def& d = defs[p];\n        setName(pc.name, d.name);\n        pc.enabled = d.count > 0;\n        pc.dayMask = d.days;\n        for (uint8_t i = 0; i < MAX_STARTS; i++) pc.starts[i] = d.starts[i];\n        pc.numSteps = d.count;\n        for (uint8_t i = 0; i < d.count; i++) {\n            pc.steps[i].valve = (uint8_t)(d.firstValve + i);\n            pc.steps[i].seconds = d.secs;\n        }\n        pc.parallel = d.parallel;\n        pc.rainInhibit = d.rain;\n        pc.windLimitKph = d.wind;\n    }\n}\n", "src/site_defaults.h": "/**\n * @file site_defaults.h\n * @brief Factory settings, used on first power-up or when stored settings are corrupt.\n */\n#pragma once\n#include \"model.h\"\n\n/// Fills s with the factory settings (an example nursery). Does not seal it.\nvoid loadFactoryDefaults(Settings& s);\n", "sim/main.cpp": "/**\n * @file main.cpp\n * @brief Desktop build: SimHal stands in for the board, stdin for the serial port.\n *\n * Usage:  mwc_sim [nv-file]  < commands.txt\n *\n * If an nv-file is given, the simulated EEPROM is loaded from it at start and\n * written back at exit, so saved settings survive between runs.\n *\n * Simulator-only commands (not part of the controller protocol):\n *   ADV secs     advance simulated time, running the main loop in 100 ms ticks\n *   RAIN 0|1     rain sensor dry / wet\n *   WIND kph     wind speed\n *   LEAK lpm     extra flow on the meter (burst pipe or stuck valve)\n *   RSTOP 0|1    remote stop input\n *\n * On the real board main() would set up clocks, GPIO, the UART and the\n * watchdog, then run the same loop:\n *     for (;;) { ctl.update(); if (uart.lineReady()) uart.send(reply to comms.handleLine(...)); }\n */\n#include <stdio.h>\n#include <string.h>\n#include \"comms.h\"\n#include \"controller.h\"\n#include \"sim_hal.h\"\n\nint main(int argc, char** argv) {\n    static SimHal hal; // static: large NV array stays off the stack\n    const char* nvFile = argc > 1 ? argv[1] : nullptr;\n    if (nvFile) hal.loadNvFile(nvFile);\n\n    Controller ctl(hal);\n    Comms comms(ctl);\n    hal.settings = &ctl.settings;\n    ctl.begin();\n\n    char line[80], reply[1024];\n    while (fgets(line, sizeof line, stdin)) {\n        if (!strchr(line, '\\n') && !feof(stdin)) {\n            // Over-long line: discard the rest rather than treating it as a second command,\n            // as a UART receive handler would when its line buffer fills.\n            int ch;\n            while ((ch = getchar()) != '\\n' && ch != EOF) {}\n            printf(\"{\\\"err\\\":\\\"line too long\\\"}\\n\");\n            continue;\n        }\n        line[strcspn(line, \"\\r\\n\")] = 0;\n        if (!line[0] || line[0] == '#') continue;\n        printf(\"> %s\\n\", line);\n        unsigned x;\n        if (sscanf(line, \"ADV %u\", &x) == 1) {\n            for (uint32_t i = 0; i < x * 10; i++) {\n                hal.ms += 100;\n                ctl.update();\n            }\n            continue;\n        }\n        if (sscanf(line, \"RAIN %u\", &x) == 1) {\n            hal.in[IN_RAIN] = x != 0;\n            continue;\n        }\n        if (sscanf(line, \"WIND %u\", &x) == 1) {\n            hal.wind = (uint16_t)x;\n            continue;\n        }\n        if (sscanf(line, \"LEAK %u\", &x) == 1) {\n            hal.leak = (uint16_t)x;\n            continue;\n        }\n        if (sscanf(line, \"RSTOP %u\", &x) == 1) {\n            hal.in[IN_REMOTE_STOP] = x != 0;\n            continue;\n        }\n        comms.handleLine(line, reply, sizeof reply);\n        printf(\"%s\\n\", reply);\n    }\n    if (nvFile) hal.saveNvFile(nvFile);\n    return 0;\n}\n", "sim/sim_hal.h": "/**\n * @file sim_hal.h\n * @brief A simulated board for running the firmware on a PC.\n *\n * Outputs are just stored, inputs are set by the caller, the flow meter reads\n * the expected flow of every open valve plus any injected leak, and the\n * non-volatile memory is a byte array that can be loaded from and saved to a\n * file so settings survive a \"power cycle\" of the simulator.\n */\n#pragma once\n#include <stdio.h>\n#include <string.h>\n#include \"hal.h\"\n#include \"model.h\"\n\nclass SimHal : public Hal {\n  public:\n    uint32_t ms = 0;\n    bool out[OUT_COUNT] = {};\n    bool in[IN_COUNT] = {};\n    uint16_t wind = 0;\n    uint16_t leak = 0;                  ///< extra flow, e.g. a burst pipe\n    const Settings* settings = nullptr; ///< for valve flow rates\n    uint8_t nv[NV_SIZE];\n    uint32_t watchdogKicks = 0;\n    bool nvFail = false; ///< simulate a failed EEPROM\n\n    SimHal() { memset(nv, 0xFF, sizeof nv); } // erased flash reads as 0xFF\n\n    uint32_t millis() override { return ms; }\n    void setOutput(uint8_t id, bool on) override {\n        if (id < OUT_COUNT) out[id] = on;\n    }\n    bool readInput(uint8_t id) override { return id < IN_COUNT && in[id]; }\n    uint16_t windSpeedKph() override { return wind; }\n    uint16_t flowLpm() override {\n        uint32_t f = leak;\n        if (settings)\n            for (uint8_t v = 0; v < NUM_VALVES; v++)\n                if (out[v]) f += settings->valves[v].expectedLpm;\n        return (uint16_t)(f > 0xFFFF ? 0xFFFF : f);\n    }\n    bool nvRead(uint16_t addr, void* buf, uint16_t len) override {\n        if (nvFail || (uint32_t)addr + len > NV_SIZE) return false;\n        memcpy(buf, nv + addr, len);\n        return true;\n    }\n    bool nvWrite(uint16_t addr, const void* buf, uint16_t len) override {\n        if (nvFail || (uint32_t)addr + len > NV_SIZE) return false;\n        memcpy(nv + addr, buf, len);\n        return true;\n    }\n    void kickWatchdog() override { watchdogKicks++; }\n\n    bool loadNvFile(const char* path) {\n        FILE* f = fopen(path, \"rb\");\n        if (!f) return false;\n        size_t n = fread(nv, 1, sizeof nv, f);\n        fclose(f);\n        return n == sizeof nv;\n    }\n    bool saveNvFile(const char* path) const {\n        FILE* f = fopen(path, \"wb\");\n        if (!f) return false;\n        size_t n = fwrite(nv, 1, sizeof nv, f);\n        fclose(f);\n        return n == sizeof nv;\n    }\n};\n"};
+
+// ======================= JS port of the firmware (config.h, model.h, settings.cpp, site_defaults.cpp, controller.cpp) =======================
+const NUM_VALVES=16,NUM_PROGRAMS=6,MAX_STARTS=4,MAX_PARALLEL=6,LOG_SIZE=32,NO_START=0xFFFF,MAX_BUDGET_PCT=250;
+const LEAK_LPM_LIMIT=5,LEAK_SECONDS=60,HIGH_FLOW_PCT=150,HIGH_FLOW_SECONDS=20;
+const SETTINGS_MAGIC=0x4D57,SETTINGS_VERSION=1;
+const OWNER_NONE=-2,OWNER_MANUAL=-1;
+const P_IDLE=0,P_QUEUED=1,P_RUNNING=2,P_PAUSED=3;
+const ALARM_NONE=0,ALARM_LEAK=1,ALARM_HIGH_FLOW=2;
+const OUT_PUMP=16,OUT_MASTER=17,OUT_ALARM_LED=18,IN_RAIN=0,IN_REMOTE_STOP=1;
+const EV=['Power up','Program start','Program end','Program stopped','Valve on','Valve off','Rain hold','Wind hold','Resumed','LEAK ALARM','HIGH FLOW','Manual run','Alarm cleared','Queued','Defaults loaded','NV error'];
+const [EV_POWER_UP,EV_PROG_START,EV_PROG_END,EV_PROG_STOPPED,EV_VALVE_ON,EV_VALVE_OFF,EV_RAIN_HOLD,EV_WIND_HOLD,EV_RESUME,EV_LEAK_ALARM,EV_HIGH_FLOW,EV_MANUAL,EV_ALARM_CLEARED,EV_QUEUED,EV_DEFAULTS_LOADED,EV_NV_ERROR]=EV.map((_,i)=>i);
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],STATE_CH='IQRP';
+
+class EventLog{constructor(){this.items=[];this.head=0;this.count=0}
+  add(c,code,arg){this.items[this.head]={day:c.day,minute:c.minute,second:c.second,code,arg};this.head=(this.head+1)%LOG_SIZE;if(this.count<LOG_SIZE)this.count++}
+  recent(i){return this.items[(this.head+LOG_SIZE-1-i)%LOG_SIZE]}}
+
+// settings.cpp: in the browser the block is stored as JSON text; the CRC covers every field except crc
+function crc16(bytes){let crc=0xFFFF;for(const b of bytes){crc^=b<<8;for(let i=0;i<8;i++)crc=(crc&0x8000)?((crc<<1)^0x1021)&0xFFFF:(crc<<1)&0xFFFF}return crc}
+const enc=new TextEncoder();
+function blockCrc(s){const {crc,...rest}=s;return crc16(enc.encode(JSON.stringify(rest)))}
+function settingsSeal(s){s.magic=SETTINGS_MAGIC;s.version=SETTINGS_VERSION;s.crc=blockCrc(s)}
+function settingsValid(s){return !!s&&s.magic===SETTINGS_MAGIC&&s.version===SETTINGS_VERSION&&s.crc===blockCrc(s)}
+function loadSettings(hal){const raw=hal.nvRead();if(raw==null)return null;let s;try{s=JSON.parse(raw)}catch(e){return null}return settingsValid(s)?s:null}
+function saveSettings(hal,s){settingsSeal(s);return hal.nvWrite(JSON.stringify(s))}
+
+// site_defaults.cpp
+function loadFactoryDefaults(){const lpm=[40,40,40,40,40,40,55,55,55,55,55,55,12,12,30,30],N=NO_START;
+  const defs=[['Tunnels',0x7F,[360,1080,N,N],0,6,600,2,false,0],['Beds',0x15,[330,N,N,N],6,6,900,3,true,30],
+    ['Mist bench',0x7F,[600,720,840,960],12,2,120,2,false,0],['Containers',0x2A,[420,N,N,N],14,2,1200,1,true,0],
+    ['Program 5',0,[N,N,N,N],0,0,0,1,false,0],['Program 6',0,[N,N,N,N],0,0,0,1,false,0]];
+  return {magic:0,version:0,budgetPct:100,
+    valves:lpm.map((l,i)=>({name:'Zone '+String(i+1).padStart(2,'0'),expectedLpm:l})),
+    programs:defs.map(([name,days,starts,first,count,secs,par,rain,wind])=>({name,enabled:count>0,dayMask:days,starts:[...starts],
+      steps:Array.from({length:count},(_,i)=>({valve:first+i,seconds:secs})),numSteps:count,parallel:par,rainInhibit:rain,windLimitKph:wind})),
+    crc:0}}
+
+// controller.cpp
+class Controller{
+  constructor(hal){this.hal=hal;this.alarm=ALARM_NONE;this.lastMs=0;this.rain=false;this.windK=0;this.flowL=0;
+    this.settings=loadFactoryDefaults();this.clock={day:0,minute:0,second:0};this.log=new EventLog();this.resetRunState()}
+  begin(){this.log=new EventLog();this.clock={day:0,minute:360,second:0};this.resetRunState();this.alarm=ALARM_NONE;
+    this.lastMs=this.hal.millis();this.log.add(this.clock,EV_POWER_UP,0);
+    const s=loadSettings(this.hal);   // blank or corrupt block: fall back to factory settings
+    if(s)this.settings=s;else{this.settings=loadFactoryDefaults();this.log.add(this.clock,EV_DEFAULTS_LOADED,0);this.persist()}
+    this.driveOutputs()}
+  resetRunState(){this.valves=Array.from({length:NUM_VALVES},()=>({on:false,remaining:0,owner:OWNER_NONE}));
+    this.runs=Array.from({length:NUM_PROGRAMS},()=>({state:P_IDLE,nextStep:0,active:0}));this.leakTimer=this.highFlowTimer=0}
+  persist(){if(!saveSettings(this.hal,this.settings))this.log.add(this.clock,EV_NV_ERROR,0)}
+  update(){this.hal.kickWatchdog();const now=this.hal.millis();while(now-this.lastMs>=1000){this.lastMs+=1000;this.tickSecond()}}
+  tickSecond(){const c=this.clock;let nm=false;
+    if(++c.second>=60){c.second=0;nm=true;if(++c.minute>=1440){c.minute=0;c.day=(c.day+1)%7}}
+    this.readSensors();if(nm)this.checkStarts();this.serviceValves();this.runPrograms();this.checkFlow();this.driveOutputs()}
+  readSensors(){this.rain=this.hal.readInput(IN_RAIN);this.windK=this.hal.windSpeedKph();this.flowL=this.hal.flowLpm();
+    if(this.hal.readInput(IN_REMOTE_STOP)&&this.openCount()>0)this.stopAll()}
+  checkStarts(){for(let p=0;p<NUM_PROGRAMS;p++){const pc=this.settings.programs[p];
+    if(!pc.enabled||!(pc.dayMask&(1<<this.clock.day)))continue;
+    for(let s=0;s<MAX_STARTS;s++)if(pc.starts[s]===this.clock.minute){this.startProgram(p);break}}}
+  startProgram(p){if(p>=NUM_PROGRAMS||this.settings.programs[p].numSteps===0)return false;const run=this.runs[p];
+    if(run.state!==P_IDLE)return false;run.state=P_QUEUED;run.nextStep=0;run.active=0;this.log.add(this.clock,EV_QUEUED,p+1);return true}
+  isHeld(p){const pc=this.settings.programs[p];if(pc.rainInhibit&&this.rain)return true;if(pc.windLimitKph&&this.windK>pc.windLimitKph)return true;return false}
+  runPrograms(){const V=this.valves;
+    for(let p=0;p<NUM_PROGRAMS;p++){const pc=this.settings.programs[p],run=this.runs[p];if(run.state===P_IDLE)continue;
+      if(this.isHeld(p)){if(run.state===P_RUNNING){for(let v=0;v<NUM_VALVES;v++)if(V[v].owner===p&&V[v].on)this.closeValve(v,true);
+          run.state=P_PAUSED;this.log.add(this.clock,(pc.rainInhibit&&this.rain)?EV_RAIN_HOLD:EV_WIND_HOLD,p+1)}continue}
+      if(run.state===P_PAUSED){run.state=P_RUNNING;this.log.add(this.clock,EV_RESUME,p+1)}
+      for(let v=0;v<NUM_VALVES&&this.openCount()<MAX_PARALLEL;v++)if(V[v].owner===p&&!V[v].on&&V[v].remaining>0)this.openValve(v,V[v].remaining,p);
+      while(run.active<pc.parallel&&run.nextStep<pc.numSteps&&this.openCount()<MAX_PARALLEL){const st=pc.steps[run.nextStep];
+        const secs=Math.floor(st.seconds*this.settings.budgetPct/100);if(secs===0){run.nextStep++;continue}
+        if(V[st.valve].owner!==OWNER_NONE)break;
+        if(run.state===P_QUEUED){run.state=P_RUNNING;this.log.add(this.clock,EV_PROG_START,p+1)}
+        this.openValve(st.valve,secs,p);run.active++;run.nextStep++}
+      if(run.active===0&&run.nextStep>=pc.numSteps){if(run.state===P_RUNNING)this.log.add(this.clock,EV_PROG_END,p+1);run.state=P_IDLE}}}
+  serviceValves(){for(let v=0;v<NUM_VALVES;v++){const vs=this.valves[v];if(!vs.on)continue;if(vs.remaining>0)vs.remaining--;
+    if(vs.remaining===0){const o=vs.owner;this.closeValve(v,false);if(o>=0&&this.runs[o].active>0)this.runs[o].active--}}}
+  openValve(v,s,o){const vs=this.valves[v];vs.on=true;vs.remaining=s;vs.owner=o;this.log.add(this.clock,EV_VALVE_ON,v+1)}
+  closeValve(v,keep){const vs=this.valves[v];if(vs.on)this.log.add(this.clock,EV_VALVE_OFF,v+1);vs.on=false;if(!keep){vs.remaining=0;vs.owner=OWNER_NONE}}
+  manualValve(v,s){if(v>=NUM_VALVES||s===0)return false;const vs=this.valves[v];if(vs.on){vs.remaining=s;return true}
+    if(vs.owner!==OWNER_NONE||this.openCount()>=MAX_PARALLEL)return false;this.openValve(v,s,OWNER_MANUAL);this.log.add(this.clock,EV_MANUAL,v+1);this.driveOutputs();return true}
+  stopProgram(p){if(p>=NUM_PROGRAMS)return;const run=this.runs[p];for(let v=0;v<NUM_VALVES;v++)if(this.valves[v].owner===p)this.closeValve(v,false);
+    if(run.state!==P_IDLE)this.log.add(this.clock,EV_PROG_STOPPED,p+1);run.state=P_IDLE;run.active=0;this.driveOutputs()}
+  stopAll(){for(let p=0;p<NUM_PROGRAMS;p++)this.stopProgram(p);for(let v=0;v<NUM_VALVES;v++)this.closeValve(v,false);this.driveOutputs()}
+  openCount(){let n=0;for(const v of this.valves)n+=v.on?1:0;return n}
+  expectedFlow(){let l=0;this.valves.forEach((v,i)=>{if(v.on)l+=this.settings.valves[i].expectedLpm});return l}
+  checkFlow(){if(this.openCount()===0){this.highFlowTimer=0;this.leakTimer=this.flowL>LEAK_LPM_LIMIT?this.leakTimer+1:0;
+      if(this.leakTimer===LEAK_SECONDS&&this.alarm!==ALARM_LEAK){this.alarm=ALARM_LEAK;this.log.add(this.clock,EV_LEAK_ALARM,this.flowL)}return}
+    this.leakTimer=0;const e=this.expectedFlow();const high=e>0&&this.flowL*100>e*HIGH_FLOW_PCT;
+    this.highFlowTimer=high?this.highFlowTimer+1:0;
+    if(this.highFlowTimer>=HIGH_FLOW_SECONDS){this.alarm=ALARM_HIGH_FLOW;this.log.add(this.clock,EV_HIGH_FLOW,this.flowL);this.stopAll();this.highFlowTimer=0}}
+  clearAlarm(){if(this.alarm!==ALARM_NONE)this.log.add(this.clock,EV_ALARM_CLEARED,0);this.alarm=ALARM_NONE;this.leakTimer=this.highFlowTimer=0;this.driveOutputs()}
+  setBudget(p){this.settings.budgetPct=p>MAX_BUDGET_PCT?MAX_BUDGET_PCT:p;this.persist()}
+  setProgramEnabled(p,on){if(p>=NUM_PROGRAMS)return false;this.settings.programs[p].enabled=on;this.persist();return true}
+  factoryReset(){this.stopAll();this.settings=loadFactoryDefaults();this.log.add(this.clock,EV_DEFAULTS_LOADED,0);this.persist()}
+  setClock(d,m){this.clock.day=d%7;this.clock.minute=m%1440;this.clock.second=0}
+  driveOutputs(){let any=false;this.valves.forEach((v,i)=>{this.hal.setOutput(i,v.on);any=any||v.on});
+    this.hal.setOutput(OUT_PUMP,any);this.hal.setOutput(OUT_MASTER,any);this.hal.setOutput(OUT_ALARM_LED,this.alarm!==ALARM_NONE)}
+}
+
+// ======================= comms.cpp port =======================
+const pad=n=>String(n).padStart(2,'0');
+const fmtTime=c=>`${DAYS[c.day%7]} ${pad(Math.floor(c.minute/60))}:${pad(c.minute%60)}:${pad(c.second)}`;
+const alarmName=a=>a===ALARM_LEAK?'leak':a===ALARM_HIGH_FLOW?'high_flow':'none';
+class Comms{constructor(c){this.c=c}
+  handleLine(line){const c=this.c,t=line.trim().toUpperCase().split(/\s+/),cmd=t[0]||'',n=x=>/^\d+$/.test(x||'')?parseInt(x,10):NaN;
+    if(line.length>79)return '{"err":"line too long"}';
+    if(!cmd)return '{"err":"empty"}';
+    if(cmd==='STATUS')return this.status();
+    if(cmd==='PROG'&&n(t[1])>=1&&n(t[1])<=NUM_PROGRAMS)return this.program(n(t[1])-1);
+    if(cmd==='START'&&n(t[1])>=1&&n(t[1])<=NUM_PROGRAMS)return JSON.stringify({ok:c.startProgram(n(t[1])-1),prog:n(t[1])});
+    if(cmd==='STOP'&&t[1]==='ALL'){c.stopAll();return '{"ok":true,"stopped":"all"}'}
+    if(cmd==='STOP'&&n(t[1])>=1&&n(t[1])<=NUM_PROGRAMS){c.stopProgram(n(t[1])-1);return JSON.stringify({ok:true,stopped:n(t[1])})}
+    if(cmd==='MAN'&&n(t[1])>=1&&n(t[1])<=NUM_VALVES&&n(t[2])>=0&&n(t[2])<=0xFFFF)return JSON.stringify({ok:c.manualValve(n(t[1])-1,n(t[2])),valve:n(t[1]),secs:n(t[2])});
+    if(cmd==='ENABLE'&&n(t[1])>=1&&n(t[1])<=NUM_PROGRAMS&&(n(t[2])===0||n(t[2])===1)){c.setProgramEnabled(n(t[1])-1,n(t[2])===1);return JSON.stringify({ok:true,prog:n(t[1]),enabled:n(t[2])})}
+    if(cmd==='BUDGET'&&n(t[1])>=0){c.setBudget(Math.min(n(t[1]),MAX_BUDGET_PCT));return JSON.stringify({ok:true,budget:c.settings.budgetPct})}
+    if(cmd==='CLEAR'){c.clearAlarm();return '{"ok":true}'}
+    if(cmd==='FACTORY'){c.factoryReset();return '{"ok":true}'}
+    if(cmd==='LOG'){let k=n(t[1]);if(isNaN(k))k=5;return this.eventLog(Math.min(k,10))}
+    if(cmd==='TIME'){const m=/^(\d+):(\d+)$/.exec(t[2]||''),d=n(t[1]);
+      if(m&&d>=1&&d<=7&&+m[1]<24&&+m[2]<60){c.setClock(d-1,+m[1]*60+ +m[2]);return '{"ok":true}'}}
+    return '{"err":"bad command"}'}
+  status(){const c=this.c;return JSON.stringify({time:fmtTime(c.clock),budget:c.settings.budgetPct,rain:c.rain?1:0,wind:c.windK,flow:c.flowL,expected:c.expectedFlow(),
+    pump:c.openCount()>0?1:0,alarm:alarmName(c.alarm),valves:c.valves.map(v=>v.on?'1':'0').join(''),progs:c.runs.map(r=>STATE_CH[r.state]).join('')})}
+  program(p){const pc=this.c.settings.programs[p];return JSON.stringify({prog:p+1,name:pc.name,enabled:pc.enabled?1:0,days:pc.dayMask,
+    starts:pc.starts.filter(s=>s!==NO_START).map(s=>pad(Math.floor(s/60))+':'+pad(s%60)),steps:pc.steps.slice(0,pc.numSteps).map(s=>[s.valve+1,s.seconds]),
+    parallel:pc.parallel,rain_inhibit:pc.rainInhibit?1:0,wind_limit:pc.windLimitKph,state:STATE_CH[this.c.runs[p].state]})}
+  eventLog(k){const L=this.c.log;k=Math.min(k,L.count);const out=[];for(let i=0;i<k;i++){const e=L.recent(i);out.push({t:fmtTime(e),ev:EV[e.code],arg:e.arg})}return JSON.stringify({log:out})}
+}
+
+// ======================= simulated board (SimHal) =======================
+// Non-volatile memory is this browser's local storage, so saved settings survive a reload or a power cycle.
+const NV_KEY='mw16-settings';
+const hal={ms:0,out:Array(19).fill(false),inp:[false,false],wind:8,leak:0,mem:null,kicks:0,
+  millis(){return this.ms},setOutput(i,on){this.out[i]=on},readInput(i){return !!this.inp[i]},windSpeedKph(){return this.wind},
+  flowLpm(){let f=this.leak;for(let v=0;v<NUM_VALVES;v++)if(this.out[v])f+=ctl.settings.valves[v].expectedLpm;return f},
+  nvRead(){try{const s=localStorage.getItem(NV_KEY);if(s!=null)return s}catch(e){}return this.mem},
+  nvWrite(s){this.mem=s;try{localStorage.setItem(NV_KEY,s)}catch(e){}return true},
+  kickWatchdog(){this.kicks++}};
+let ctl,comms;
+function boot(){hal.ms=0;hal.out.fill(false);ctl=new Controller(hal);comms=new Comms(ctl);ctl.begin();
+  ctl.setClock(0,5*60+58);for(let i=0;i<60*6;i++){hal.ms+=1000;ctl.update()}}   // open mid-use: Monday 06:04, Tunnels running
+boot();
+window.mwSim={Controller,Comms};   // exposed for the automated equivalence check against the C++ build
+
+// ======================= front panel: LCD and keypad =======================
+const cv=document.getElementById('lcd'),g=cv.getContext('2d');
+const W=480,H=272,LH=29,TOP=6,LEFT=12,FS=28,BG="#aebd7c",FG="#1d2612",DIM="#a3b273";
+let CW=13;
+const ui={scr:'home',sel:0,top:0,prog:0,manV:6,manMin:10,bud:100,logTop:0,msg:'',msgT:0};
+const MENU=['Programs','Manual run','Water budget','Sensors','Event log','Clear alarm','Stop all','Factory reset'];
+const mmss=s=>pad(Math.floor(s/60))+':'+pad(s%60);
+const hhmm=m=>pad(Math.floor(m/60))+':'+pad(m%60);
+const STN=['IDLE','QUEUED','RUNNING','PAUSED'];
+const stn=i=>ctl.runs[i].state===P_QUEUED&&ctl.isHeld(i)?'HELD':STN[ctl.runs[i].state];
+function txt(r,s,inv,x0){const y=TOP+r*LH,x=LEFT+(x0||0)*CW;
+  if(inv){g.fillStyle=FG;g.fillRect(LEFT-4,y,W-2*LEFT+8,LH);g.fillStyle=BG}else g.fillStyle=FG;g.fillText(s,x,y+LH-6)}
+function rule(r){g.fillStyle=FG;g.fillRect(LEFT-4,TOP+r*LH-2,W-2*LEFT+8,2)}
+function title(s,right){txt(0,s,true);if(right){g.fillStyle=BG;g.textAlign='right';g.fillText(right,W-LEFT,TOP+LH-6);g.textAlign='left'}}
+function list(items,sel,first,rows){if(sel<ui.top)ui.top=sel;if(sel>=ui.top+rows)ui.top=sel-rows+1;
+  for(let i=0;i<rows&&ui.top+i<items.length;i++)txt(first+i,(ui.top+i===sel?'>':' ')+items[ui.top+i],ui.top+i===sel)}
+function draw(){g.fillStyle=BG;g.fillRect(0,0,W,H);
+  g.fillStyle=DIM;for(let x=0;x<W;x+=4)g.fillRect(x,0,1,H);for(let y=0;y<H;y+=4)g.fillRect(0,y,W,1);   // pixel grid
+  g.font=`${FS}px VT323, "IBM Plex Mono", monospace`;g.textBaseline='alphabetic';
+  const c=ctl,clk=fmtTime(c.clock).toUpperCase();
+  if(ui.scr==='home'){title(clk,c.openCount()?'PUMP ON':'PUMP OFF');
+    const run=c.settings.programs.map((p,i)=>c.runs[i].state!==P_IDLE?`P${i+1} ${p.name.toUpperCase().slice(0,10)} ${stn(i)}`:null).filter(Boolean);
+    txt(1,run[0]||'NO PROGRAM RUNNING');txt(2,run[1]||'');
+    // valve map: 16 boxes
+    const y=TOP+3*LH+4,bw=(W-2*LEFT)/16;
+    c.valves.forEach((v,i)=>{const x=LEFT+i*bw;g.strokeStyle=FG;g.lineWidth=2;g.strokeRect(x+3,y,bw-6,22);
+      if(v.on){g.fillStyle=FG;g.fillRect(x+6,y+3,bw-12,16)}else if(v.remaining>0){g.fillStyle=FG;g.fillRect(x+6,y+14,bw-12,5)}});
+    g.font=`20px VT323, monospace`;g.fillStyle=FG;[1,4,8,12,16].forEach(n=>g.fillText(String(n),LEFT+(n-1)*bw+(bw-(n>9?18:9))/2,y+44));
+    g.font=`${FS}px VT323, "IBM Plex Mono", monospace`;
+    txt(6,`FLOW ${String(c.flowL).padStart(3)} L/M   BUDGET ${c.settings.budgetPct}%`);
+    txt(7,`RAIN ${c.rain?'WET':'DRY'}   WIND ${c.windK} KM/H`);
+    if(c.alarm)txt(8,c.alarm===ALARM_LEAK?'! LEAK ALARM  - OK > MENU':'! HIGH FLOW STOP - OK > MENU',true);
+    else txt(8,'OK=MENU  STOP=ALL OFF')}
+  else if(ui.scr==='menu'){title('MAIN MENU');list(MENU,ui.sel,1,7);txt(8,'OK=SELECT  ESC=BACK')}
+  else if(ui.scr==='progs'){title('PROGRAMS');list(c.settings.programs.map((p,i)=>`P${i+1} ${p.name.toUpperCase().padEnd(11)}${p.enabled?stn(i):'OFF'}`),ui.sel,1,6);txt(8,'OK=VIEW RUN=START STOP')}
+  else if(ui.scr==='prog'){const p=c.settings.programs[ui.prog],r=c.runs[ui.prog],st=p.steps.slice(0,p.numSteps);
+    title(`P${ui.prog+1} ${p.name.toUpperCase()}`,p.enabled?stn(ui.prog):'OFF');
+    txt(1,'DAYS  '+'MTWTFSS'.split('').map((d,i)=>p.dayMask&(1<<i)?d:'-').join(''));
+    txt(2,'START '+(p.starts.filter(s=>s!==NO_START).map(hhmm).join(' ')||'NONE'));
+    txt(3,st.length?`VALVES ${st[0].valve+1}-${st[st.length-1].valve+1}  ${mmss(st[0].seconds)} EACH`:'NO VALVES');
+    txt(4,`PARALLEL ${p.parallel}   BUDGET ${c.settings.budgetPct}%`);
+    txt(5,`RAIN HOLD ${p.rainInhibit?'YES':'NO'}  WIND ${p.windLimitKph?p.windLimitKph+' KM/H':'--'}`);
+    if(r.state!==P_IDLE)txt(6,`STEP ${Math.min(r.nextStep,p.numSteps)}/${p.numSteps}  ACTIVE ${r.active}`);
+    txt(7,'OK=ON/OFF  <>=PROG');txt(8,'RUN=START  STOP=STOP')}
+  else if(ui.scr==='man'){const v=c.valves[ui.manV];title('MANUAL RUN');
+    txt(1,`VALVE  ^v  ${c.settings.valves[ui.manV].name.toUpperCase()}`);txt(2,`TIME   <>  ${ui.manMin} MIN`);
+    txt(3,`STATE      ${v.on?'ON '+mmss(v.remaining):v.remaining?'HELD':'OFF'}`);
+    txt(4,`OPEN ${c.openCount()} OF ${MAX_PARALLEL} MAX`);txt(8,'RUN=START  ESC=BACK')}
+  else if(ui.scr==='bud'){title('WATER BUDGET');txt(2,`ADJUST ALL RUN TIMES`);txt(4,`      <  ${String(ui.bud).padStart(3)} %  >`,true);
+    txt(6,`10 MIN STEP > ${mmss(Math.floor(600*ui.bud/100))}`);txt(8,'OK=SAVE  ESC=CANCEL')}
+  else if(ui.scr==='sens'){title('SENSORS');txt(1,`RAIN       ${c.rain?'WET':'DRY'}`);txt(2,`WIND       ${c.windK} KM/H`);
+    txt(3,`FLOW       ${c.flowL} L/MIN`);txt(4,`EXPECTED   ${c.expectedFlow()} L/MIN`);txt(5,`REMOTE STOP ${hal.inp[IN_REMOTE_STOP]?'ON':'OFF'}`);
+    txt(6,`ALARM      ${['NONE','LEAK','HIGH FLOW'][c.alarm]}`);txt(8,'ESC=BACK')}
+  else if(ui.scr==='log'){title('EVENT LOG',`${c.log.count}`);const L=c.log;ui.logTop=Math.max(0,Math.min(ui.logTop,L.count-7));
+    for(let i=0;i<7&&ui.logTop+i<L.count;i++){const e=L.recent(ui.logTop+i);txt(1+i,`${hhmm(e.minute)}:${pad(e.second)} ${EV[e.code].toUpperCase()} ${e.arg||''}`)}
+    txt(8,'^v=SCROLL  ESC=BACK')}
+  if(ui.msg&&performance.now()<ui.msgT){txt(4,'  '+ui.msg,true)}
+}
+function flash(m){ui.msg=m;ui.msgT=performance.now()+1600}
+function key(k){const c=ctl;
+  switch(ui.scr){
+  case 'home':if(k==='ok'||k==='esc'){ui.scr='menu';ui.sel=0;ui.top=0}else if(k==='stop'){c.stopAll();flash('ALL STOPPED')}break;
+  case 'menu':if(k==='up')ui.sel=(ui.sel+MENU.length-1)%MENU.length;else if(k==='down')ui.sel=(ui.sel+1)%MENU.length;else if(k==='esc')ui.scr='home';
+    else if(k==='stop'){c.stopAll();flash('ALL STOPPED')}
+    else if(k==='ok'){const m=MENU[ui.sel];ui.top=0;
+      if(m==='Programs'){ui.scr='progs';ui.sel=0}else if(m==='Manual run')ui.scr='man';else if(m==='Water budget'){ui.bud=c.settings.budgetPct;ui.scr='bud'}
+      else if(m==='Sensors')ui.scr='sens';else if(m==='Event log'){ui.scr='log';ui.logTop=0}
+      else if(m==='Clear alarm'){c.clearAlarm();flash('ALARM CLEARED')}else if(m==='Stop all'){c.stopAll();flash('ALL STOPPED')}
+      else if(m==='Factory reset'){c.factoryReset();flash('DEFAULTS LOADED')}}break;
+  case 'progs':if(k==='up')ui.sel=(ui.sel+5)%6;else if(k==='down')ui.sel=(ui.sel+1)%6;else if(k==='esc'){ui.scr='menu';ui.sel=0;ui.top=0}
+    else if(k==='ok'){ui.prog=ui.sel;ui.scr='prog'}else if(k==='run')flash(c.startProgram(ui.sel)?'PROGRAM STARTED':'CANNOT START');
+    else if(k==='stop'){c.stopProgram(ui.sel);flash('PROGRAM STOPPED')}break;
+  case 'prog':{const p=c.settings.programs[ui.prog];if(k==='left')ui.prog=(ui.prog+5)%6;else if(k==='right')ui.prog=(ui.prog+1)%6;
+    else if(k==='esc'){ui.scr='progs';ui.sel=ui.prog}else if(k==='ok'){if(p.numSteps){c.setProgramEnabled(ui.prog,!p.enabled);flash(p.enabled?'PROGRAM ON':'PROGRAM OFF')}}
+    else if(k==='run')flash(c.startProgram(ui.prog)?'PROGRAM STARTED':'CANNOT START');else if(k==='stop'){c.stopProgram(ui.prog);flash('PROGRAM STOPPED')}}break;
+  case 'man':if(k==='up')ui.manV=(ui.manV+15)%16;else if(k==='down')ui.manV=(ui.manV+1)%16;else if(k==='left')ui.manMin=Math.max(1,ui.manMin-1);
+    else if(k==='right')ui.manMin=Math.min(60,ui.manMin+1);else if(k==='run'||k==='ok')flash(c.manualValve(ui.manV,ui.manMin*60)?'VALVE ON':'VALVE BUSY OR LIMIT');
+    else if(k==='stop'){c.stopAll();flash('ALL STOPPED')}else if(k==='esc'){ui.scr='menu';ui.sel=1}break;
+  case 'bud':if(k==='left')ui.bud=Math.max(0,ui.bud-10);else if(k==='right')ui.bud=Math.min(250,ui.bud+10);
+    else if(k==='ok'){c.setBudget(ui.bud);flash('BUDGET SAVED');ui.scr='menu';ui.sel=2}else if(k==='esc'){ui.scr='menu';ui.sel=2}break;
+  case 'sens':if(k==='esc'){ui.scr='menu';ui.sel=3}break;
+  case 'log':if(k==='up')ui.logTop=Math.max(0,ui.logTop-1);else if(k==='down')ui.logTop++;else if(k==='esc'){ui.scr='menu';ui.sel=4}break}
+  render()}
+document.getElementById('keys').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)key(b.dataset.k)});
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select'))return;
+  const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'ok',Escape:'esc',r:'run',R:'run',s:'stop',S:'stop'}[e.key];
+  if(m&&!e.target.closest('button[role=tab],.files,.seg,.tog')){e.preventDefault();key(m)}});
+
+// ======================= field wiring =======================
+const $=id=>document.getElementById(id);
+$('strip').innerHTML=Array.from({length:16},(_,i)=>`<div class="t" id="o${i}"><i></i>V${i+1}<small></small></div>`).join('');
+$('relays').innerHTML=[['pump','PUMP'],['mast','MASTER'],['alm','ALARM']].map(([id,l])=>`<div class="t" id="r-${id}"><i></i>${l}<small></small></div>`).join('');
+const tog=(id,on,a,b)=>{const el=$(id);el.setAttribute('aria-pressed',on);el.textContent=on?a:b};
+$('rain').onclick=()=>{hal.inp[IN_RAIN]=!hal.inp[IN_RAIN];tog('rain',hal.inp[IN_RAIN],'Wet','Dry');render()};
+$('rstop').onclick=()=>{hal.inp[IN_REMOTE_STOP]=!hal.inp[IN_REMOTE_STOP];tog('rstop',hal.inp[IN_REMOTE_STOP],'On','Off');render()};
+$('wind').oninput=e=>{hal.wind=+e.target.value;render()};
+$('leak').oninput=e=>{hal.leak=+e.target.value;render()};
+
+// ======================= web app (talks only through Comms) =======================
+const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const ask=cmd=>JSON.parse(comms.handleLine(cmd));
+const progCache=[];
+$('wProgs').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;const r=ask(b.dataset.c);log(b.dataset.c,JSON.stringify(r));render()});
+$('wBudget').oninput=e=>{$('wBudgetO').textContent=e.target.value+'%'};
+$('wBudget').onchange=e=>{const r=ask('BUDGET '+e.target.value);log('BUDGET '+e.target.value,JSON.stringify(r));render()};
+let lastProgKey='';
+function renderWeb(){const s=ask('STATUS');
+  $('wTime').textContent=s.time;
+  $('kFlow').querySelector('strong').textContent=`${s.flow} L/m`;
+  $('kOpen').querySelector('strong').textContent=`${s.valves.split('1').length-1} / ${MAX_PARALLEL}`;
+  $('kWx').querySelector('strong').textContent=`${s.rain?'Wet':'Dry'} · ${s.wind} km/h`;
+  const ka=$('kAlarm');ka.classList.toggle('alarm',s.alarm!=='none');ka.querySelector('strong').textContent=s.alarm==='none'?'None':s.alarm==='leak'?'Leak':'High flow';
+  const key=s.progs+ctl.settings.programs.map(p=>p.enabled).join();
+  if(key!==lastProgKey){lastProgKey=key;
+    $('wProgs').innerHTML=s.progs.split('').map((st,i)=>{const p=ask('PROG '+(i+1));const names={I:'Idle',Q:'Queued',R:'Running',P:'Paused'};
+      const vs=p.steps.length?`Valves ${p.steps[0][0]}–${p.steps[p.steps.length-1][0]}, ${Math.round(p.steps[0][1]/60)} min each`:'No valves set';
+      return `<div class="pc"><h3>${esc(p.name)}<span class="st ${st}">${p.enabled?names[st]:'Off'}</span></h3><p>${esc(p.starts.join(', ')||'No start times')} · ${vs}</p>
+      <div class="acts"><button class="btn" data-c="START ${i+1}" ${!p.steps.length?'disabled':''}>Start</button><button class="btn" data-c="STOP ${i+1}">Stop</button></div></div>`}).join('')}
+  $('wValves').innerHTML=ctl.valves.map((v,i)=>{const on=s.valves[i]==='1',hold=!on&&v.remaining>0;
+    return `<div class="vc ${on?'on':hold?'hold':''}">V${i+1}<br>${on||hold?mmss(v.remaining):'–'}</div>`}).join('');
+  const b=$('wBudget');if(document.activeElement!==b){b.value=s.budget;$('wBudgetO').textContent=s.budget+'%'}
+  const L=ask('LOG 10').log;$('wLog').innerHTML=L.map(e=>`<li><b>${esc(e.t)}</b>${esc(e.ev)}${e.arg?' '+esc(e.arg):''}</li>`).join('')}
+
+// ======================= serial console =======================
+const out=$('conOut');
+function log(cmd,reply){out.textContent+=`> ${cmd}\n${reply}\n`;out.scrollTop=out.scrollHeight}
+$('conForm').addEventListener('submit',e=>{e.preventDefault();const v=$('conIn').value.trim();if(!v)return;log(v,comms.handleLine(v));$('conIn').value='';render()});
+$('quick').innerHTML=['STATUS','PROG 2','START 2','MAN 16 120','LOG 5','BUDGET 120','STOP ALL'].map(c=>`<button data-q="${c}">${c}</button>`).join('');
+$('quick').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(b){log(b.dataset.q,comms.handleLine(b.dataset.q));render()}});
+log('STATUS',comms.handleLine('STATUS'));
+
+// ======================= firmware viewer =======================
+const names=Object.keys(SRC);let cur='src/controller.cpp';
+function hl(src){const e=esc(src);
+  return e.replace(/(\/\/[^\n]*)|(&quot;(?:[^&]|&(?!quot;))*?&quot;|&#39;.&#39;)|(^\s*#\w+[^\n]*)|\b(class|struct|enum|public|private|const|static|return|if|else|for|while|continue|break|bool|void|true|false|uint8_t|uint16_t|uint32_t|int8_t|int16_t|char|unsigned|int|override|virtual|explicit|sizeof|nullptr|switch|case)\b|\b(\d+)\b/gm,
+    (m,c,s,pp,kw,num)=>c?`<span class="c-com">${c}</span>`:s?`<span class="c-str">${s}</span>`:pp?`<span class="c-pp">${pp}</span>`:kw?`<span class="c-kw">${kw}</span>`:`<span class="c-num">${num}</span>`)}
+function showFile(n){cur=n;$('fname').textContent=`firmware/${n} · ${SRC[n].split('\n').length} lines`;$('codeView').innerHTML=hl(SRC[n]);
+  $('files').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===n))}
+$('files').innerHTML=names.map(n=>`<button data-f="${n}">${n}</button>`).join('');
+$('files').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b)showFile(b.dataset.f)});
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(SRC[cur]);$('copy').textContent='Copied'}catch(_){$('copy').textContent='Select the text to copy'}setTimeout(()=>$('copy').textContent='Copy',1500)};
+showFile(cur);
+
+// ======================= tabs, speed, loop =======================
+const tabs=[...document.querySelectorAll('[role=tab]')];
+function selTab(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$(x.getAttribute('aria-controls')).hidden=!on})}
+tabs.forEach(t=>t.addEventListener('click',()=>selTab(t)));
+tabs.forEach((t,i)=>t.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();e.stopPropagation();const n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];n.focus();selTab(n)}}));
+let speed=1;
+$('speed').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;speed=+b.dataset.s;
+  $('speed').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+$('reset').onclick=()=>{Object.assign(ui,{scr:'home',sel:0,top:0});boot();lastProgKey='';out.textContent='';log('STATUS',comms.handleLine('STATUS'));render()};
+
+function renderWiring(){const c=ctl;
+  c.valves.forEach((v,i)=>{const el=$('o'+i);el.classList.toggle('on',v.on);el.classList.toggle('hold',!v.on&&v.remaining>0);
+    el.querySelector('small').textContent=v.on||v.remaining?mmss(v.remaining):''});
+  [['pump',hal.out[OUT_PUMP]],['mast',hal.out[OUT_MASTER]],['alm',hal.out[OUT_ALARM_LED]]].forEach(([id,on])=>{const el=$('r-'+id);el.classList.toggle('on',on);el.querySelector('small').textContent=on?'ON':''});
+  $('rainO').textContent=hal.inp[IN_RAIN]?'closed':'open';$('windO').textContent=hal.wind+' km/h';$('leakO').textContent=hal.leak+' L/m';
+  const f=c.flowL,e=c.expectedFlow(),max=Math.max(400,f);$('fbar').style.width=(f/max*100)+'%';$('fexp').style.left=(e/max*100)+'%';$('flowO').textContent=f+' L/m';
+  $('fbar').style.background=c.alarm?'var(--bad)':'var(--acc)';
+  $('ledPwr').classList.add('on');$('ledPump').classList.toggle('on',hal.out[OUT_PUMP]);$('ledRain').classList.toggle('on',c.rain);$('ledAlarm').classList.toggle('on',hal.out[OUT_ALARM_LED])}
+let webT=0;
+function render(){draw();renderWiring();const now=performance.now();if(now-webT>400||true){webT=now;renderWeb()}}
+
+let last=performance.now();
+function loop(now){const dt=Math.min(250,now-last);last=now;
+  if(speed){let ms=dt*speed;while(ms>0){const step=Math.min(ms,1000);hal.ms+=step;ctl.update();ms-=step}}
+  if(now-webT>200){draw();renderWiring();renderWeb();webT=now}else draw();
+  requestAnimationFrame(loop)}
+(document.fonts&&document.fonts.load?document.fonts.load(`${FS}px VT323`):Promise.resolve()).catch(()=>{}).then(()=>{g.font=`${FS}px VT323, monospace`;CW=g.measureText('M').width;render()});
+render();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
