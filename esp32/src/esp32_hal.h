@@ -29,7 +29,7 @@ class EspHal : public Hal {
     bool output(uint8_t id) const { return id < OUT_COUNT && out_[id]; }
 
   private:
-    bool pcaWrite(uint8_t reg, const uint8_t* data, uint8_t len);
+    static bool pcaWrite(uint8_t reg, const uint8_t* data, uint8_t len);
     void pcaChannel(uint8_t ch, bool on);
 
     bool out_[OUT_COUNT] = {};
