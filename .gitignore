@@ -11,3 +11,4 @@ unit_tests
 .vscode/
 .idea/
 .DS_Store
+.pio/

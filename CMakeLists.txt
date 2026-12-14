@@ -58,3 +58,29 @@ foreach(session basic extended)
       -DEXPECTED=${CMAKE_SOURCE_DIR}/tests/sessions/${session}.expected
       -P ${CMAKE_SOURCE_DIR}/tests/sessions/run_session.cmake)
 endforeach()
+
+# ---- ESP32 board code, run on the PC ------------------------------------------------
+# esp32/src compiled against stand-in Arduino libraries (tests/esp32_host/stubs) and a
+# bit-level DS1302 model. The core is rebuilt here with the desk kit's defaults.
+# The real ESP32 build is esp32/platformio.ini, compiled in CI.
+add_executable(esp32_host_tests
+  tests/test_main.cpp
+  tests/esp32_host/test_esp32.cpp
+  tests/esp32_host/stubs/stubs.cpp
+  esp32/src/main.cpp
+  esp32/src/esp32_hal.cpp
+  esp32/src/ds1302.cpp
+  esp32/src/panel.cpp
+  firmware/src/controller.cpp
+  firmware/src/comms.cpp
+  firmware/src/settings.cpp
+  firmware/src/site_defaults.cpp)
+target_compile_definitions(esp32_host_tests PRIVATE MWC_KIT_DEFAULTS)
+target_include_directories(esp32_host_tests PRIVATE
+  tests/esp32_host/stubs tests/esp32_host esp32/src firmware/src)
+target_compile_options(esp32_host_tests PRIVATE ${MWC_WARNINGS})
+if(MWC_SANITIZERS)
+  target_compile_options(esp32_host_tests PRIVATE ${MWC_SAN})
+  target_link_options(esp32_host_tests PRIVATE ${MWC_SAN})
+endif()
+add_test(NAME esp32_host_tests COMMAND esp32_host_tests)
