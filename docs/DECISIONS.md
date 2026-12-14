@@ -121,3 +121,33 @@ contradicts itself. These choices are documented so they can be checked:
   (option 29 turns the test off).
 - Rain gauge, weather station, moisture sensors and two-wire decoders are out of
   scope for this model.
+
+## 14. The ESP32 kit gets its own factory defaults, behind a build flag
+
+The desk kit has one small flow sensor that is usually dry. With the site
+defaults, every program would log low-flow faults and stop after three. Rather
+than change the defaults the tests and recordings rely on, `MWC_KIT_DEFAULTS`
+(set only in the ESP32 and Wokwi builds) switches the flow test off, sets the
+YF-S201's K-factor and gives every zone tap-sized limits. A factory reset on the
+kit returns to these kit defaults, not the site ones.
+
+## 15. Flow is converted from pulses exactly
+
+`mlPerPulse()` returns whole millilitres, which was exact for the K-factor of 10
+used so far but reads 10 % low at 450 pulses per litre. `pulsesToMl()` now does
+the conversion in one step for rotor meters. Volumes still carry over whole
+millilitres each second, which loses at most 1 mL per second.
+
+## 16. One generated C++ file for Wokwi
+
+Wokwi's web editor takes files one at a time, so the 19 firmware and board
+files are joined into wokwi/irrigation.cpp by a script, with a near-empty
+sketch.ino. Keeping it generated (and checked in CI) means there is still only
+one copy of the code to maintain.
+
+## 17. An interim front panel before the full menus
+
+The full menu system exists only in the browser simulator's JavaScript. Porting
+it is a larger job, so the first ESP32 build has a three-page display and simple
+button actions (start the chosen program, stop all, clear alarm, auto disable),
+with everything else done over the serial console.

@@ -11,6 +11,10 @@ a front panel with a graphical display, MENU, START, STOP, number and arrow
 keys; field wiring with rain, suspend and start inputs, wind and flow; a remote
 web dashboard; and a serial console.
 
+It also runs on a real **ESP32** desk kit, about £52 of parts: see
+[docs/HARDWARE.md](docs/HARDWARE.md), or try that board in the
+[Wokwi simulation](wokwi/README.md) first.
+
 > This is independent study code, written from publicly available information
 > about commercial irrigation controllers. It is not affiliated with, and does
 > not contain code from, any manufacturer.
@@ -84,10 +88,12 @@ is in [docs/DECISIONS.md](docs/DECISIONS.md).
 ```
 firmware/src/   controller logic (the part that runs on the microcontroller)
 firmware/sim/   simulated board and desktop main loop
-tests/          unit tests, recorded serial sessions, browser equivalence check
+esp32/          ESP32 board code (HAL, DS1302 clock, OLED panel) and PlatformIO build
+wokwi/          the ESP32 desk kit as a Wokwi simulation, with PCA9685 and flow meter chips
+tests/          unit tests, ESP32 host tests, recorded sessions, browser equivalence check
 web/            browser simulator (src/page.html, built into index.html)
-tools/          build_web.py: embeds the firmware sources into the page
-docs/           architecture, protocol, design decisions, version 0.3 spec
+tools/          build_web.py and build_wokwi.py: generate web/index.html and wokwi/
+docs/           architecture, hardware, protocol, design decisions, version 0.3 spec
 ```
 
 ## Quality checks
@@ -101,18 +107,23 @@ Every push runs on GitHub Actions:
   volumes, settings storage and corruption, options, the protocol and buffer
   safety
 - **Two recorded serial sessions** that must reproduce byte for byte
+- **13 ESP32 host tests**: the board code run against stand-in Arduino
+  libraries and a bit-level DS1302 model (PCA9685 writes, inputs, flow
+  counting, flash storage, the clock protocol, and boot to run to stop)
+- The **ESP32 firmware compiles** with PlatformIO, and the **Wokwi project**
+  matches the sources
 - **AddressSanitizer and UBSan**, **cppcheck** and a **clang-format** check
 - The **browser simulator** is replayed against both recordings in headless
   Chromium and must match the C++ output exactly
 
 ## Moving it onto real hardware
 
-Implement `Hal` for the target board (shift registers or GPIO driving triacs for
-the zone outputs, relays for the pumps, a timer for `millis()`, a pulse counter
-for the flow meter and anemometer, EEPROM or a flash page, and the watchdog),
-then call `Controller::update()` from the main loop and feed received lines to
-`Comms::handleLine()`. Nothing in `firmware/src` needs to change. The controller
-uses about 10 KB of RAM, which suits a 32-bit microcontroller.
+`esp32/` shows how: `EspHal` implements `Hal` for an ESP32 (a PCA9685 for the zone
+outputs, GPIO for the pumps, an interrupt counting flow pulses, a settings file in
+flash and the loop watchdog), and `main.cpp` calls `Controller::update()` from the
+loop and feeds serial lines to `Comms::handleLine()`. The controller core in
+`firmware/src` is compiled unchanged. On a product the zone outputs would drive
+triacs or relays for 24 V AC valves; the controller uses about 10 KB of RAM.
 
 ## Licence
 
