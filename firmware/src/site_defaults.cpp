@@ -125,7 +125,23 @@ void loadFactoryDefaults(Settings& s) {
     s.pumps[1].primeSeconds = 0;
 
     s.meter.type = METER_ROTOR;
+#ifdef MWC_KIT_DEFAULTS
+    s.meter.kFactor = 450; // YF-S201: its makers quote about 450 pulses per litre
+#else
     s.meter.kFactor = 10; // 10 pulses per litre = 100 mL per pulse
+#endif
     s.meter.testDelay = 15;
     s.meter.leakMls = 100;
+
+#ifdef MWC_KIT_DEFAULTS
+    // Desk kit (docs/HARDWARE.md): one YF-S201 paddle sensor, usually dry on a desk or
+    // fed from a garden tap; calibrate its K-factor with a jug. The flow test starts off
+    // so a dry demo does not trip flow faults; turn it on with option 29 for a wet test.
+    // Limits of 0.10 to 0.50 L/s (6 to 30 L/min) suit a garden tap.
+    o.flowTest = 0;
+    for (uint8_t z = 0; z < NUM_ZONES; z++) {
+        s.zones[z].lowMls = 100;
+        s.zones[z].highMls = 500;
+    }
+#endif
 }

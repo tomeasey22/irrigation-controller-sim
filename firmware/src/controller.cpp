@@ -220,9 +220,9 @@ void Controller::readSensors() {
     flow.idx = (uint8_t)((flow.idx + 1) % FLOW_WINDOW);
     uint64_t sum = 0;
     for (uint8_t i = 0; i < FLOW_WINDOW; i++) sum += flow.window[i];
-    flow.mls = (uint32_t)(sum * mlPerPulse() / FLOW_WINDOW);
+    flow.mls = pulsesToMl(sum) / FLOW_WINDOW;
 
-    uint64_t ml = (uint64_t)delta * mlPerPulse();
+    uint64_t ml = pulsesToMl(delta);
     flow.mlAcc += (uint32_t)ml;
     flow.dailyL += flow.mlAcc / 1000;
     flow.totalL += flow.mlAcc / 1000;
@@ -637,6 +637,12 @@ void Controller::updatePumps() {
 }
 
 // ---------------------------------------------------------------- flow monitoring
+uint32_t Controller::pulsesToMl(uint64_t pulses) const {
+    if (settings.meter.type == METER_ROTOR)
+        return (uint32_t)(pulses * 1000u / (settings.meter.kFactor ? settings.meter.kFactor : 1));
+    return (uint32_t)(pulses * mlPerPulse());
+}
+
 uint32_t Controller::mlPerPulse() const {
     switch (settings.meter.type) {
     case METER_VOL1:

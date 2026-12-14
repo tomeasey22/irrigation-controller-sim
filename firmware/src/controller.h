@@ -60,6 +60,9 @@ class Controller {
     uint32_t expectedLowMls() const;  ///< sum of lower limits of open zones
     uint32_t expectedHighMls() const; ///< sum of upper limits of open zones
     uint32_t mlPerPulse() const;
+    /// Pulses to millilitres. Exact for rotor meters whatever the K-factor
+    /// (450 pulses per litre would give 2 mL, not 2.22 mL, through mlPerPulse).
+    uint32_t pulsesToMl(uint64_t pulses) const;
     uint32_t effectiveSeconds(uint8_t p, const Cell& c) const; ///< after all percentages
     bool rainActive() const { return rain_; }
     uint16_t wind() const { return wind_; }

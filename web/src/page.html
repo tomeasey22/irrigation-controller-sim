@@ -315,8 +315,8 @@ class Controller{
   newDay(){this.flow.dailyL=0;this.flow.faults=0}
   readSensors(){const o=this.settings.opt,f=this.flow;this.rain=!!o.rainSwitch&&this.hal.readInput(IN_RAIN);this.windK=this.hal.windSpeedKph();
     const pulses=this.hal.flowPulses(),delta=pulses-f.lastPulses;f.lastPulses=pulses;f.window[f.idx]=delta;f.idx=(f.idx+1)%FLOW_WINDOW;
-    let sum=0;for(const w of f.window)sum+=w;f.mls=Math.floor(sum*this.mlPerPulse()/FLOW_WINDOW);
-    const ml=delta*this.mlPerPulse();f.mlAcc+=ml;f.dailyL+=Math.floor(f.mlAcc/1000);f.totalL+=Math.floor(f.mlAcc/1000);f.mlAcc%=1000;
+    let sum=0;for(const w of f.window)sum+=w;f.mls=Math.floor(this.pulsesToMl(sum)/FLOW_WINDOW);
+    const ml=this.pulsesToMl(delta);f.mlAcc+=ml;f.dailyL+=Math.floor(f.mlAcc/1000);f.totalL+=Math.floor(f.mlAcc/1000);f.mlAcc%=1000;
     const nom=z=>Math.floor((this.settings.zones[z].lowMls+this.settings.zones[z].highMls)/2);
     let ns=0;for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].on)ns+=nom(z);
     if(ns>0)for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].on)this.zones[z].ml+=Math.floor(ml*nom(z)/ns);
@@ -397,6 +397,7 @@ class Controller{
       if(need&&!pu.on){pu.on=true;pu.primeLeft=this.settings.pumps[i].primeSeconds;this.log.add(this.clock,EV_PUMP_ON,i+1)}
       else if(!need&&pu.on){pu.on=false;pu.primeLeft=0;this.log.add(this.clock,EV_PUMP_OFF,i+1)}}
     for(let z=0;z<NUM_ZONES;z++)if(this.zones[z].pending&&this.openCount()<MAX_OPEN_ZONES&&this.pumpsReady(z))this.openZone(z)}
+  pulsesToMl(n){const m=this.settings.meter;return m.type===METER_ROTOR?Math.floor(n*1000/(m.kFactor||1)):n*this.mlPerPulse()}
   mlPerPulse(){switch(this.settings.meter.type){case METER_VOL1:return 1000;case METER_VOL10:return 10000;case METER_VOL100:return 100000;case METER_VOL1000:return 1000000;
     default:return Math.floor(1000/(this.settings.meter.kFactor||1))}}
   expectedLowMls(){let s=0;this.zones.forEach((z,i)=>{if(z.on)s+=this.settings.zones[i].lowMls});return s}
