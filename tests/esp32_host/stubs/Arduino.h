@@ -13,6 +13,8 @@
 #define INPUT_PULLUP 0x05
 #define FALLING 0x02
 #define IRAM_ATTR
+// The real macro defines getArduinoLoopTaskStackSize(); the host has no loop task.
+#define SET_LOOP_TASK_STACK_SIZE(sz) static_assert((sz) > 0, "stack size")
 
 uint32_t millis();
 void delayMicroseconds(uint32_t us);

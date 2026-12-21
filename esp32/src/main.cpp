@@ -14,6 +14,10 @@
 #include "esp32_hal.h"
 #include "panel.h"
 
+// Headroom for the loop task, which runs setup() and loop(). The default is 8 KB; the
+// large structures live in static storage, and this is a margin on top of that.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 static EspHal hal;
 static Controller ctl(hal);
 static Comms comms(ctl);

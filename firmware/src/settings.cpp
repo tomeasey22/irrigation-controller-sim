@@ -35,9 +35,12 @@ bool settingsValid(const Settings& s) {
 }
 
 bool loadSettings(Hal& hal, Settings& s) {
-    Settings tmp;                                                   // read into a scratch copy so a bad
-    if (!hal.nvRead(SETTINGS_ADDR, &tmp, sizeof tmp)) return false; // block never
-    if (!settingsValid(tmp)) return false;                          // reaches s
+    // Read into a scratch copy so a bad block never reaches s. The copy is static, not
+    // on the stack: Settings is several KB, larger than a small MCU task's whole stack
+    // (the ESP32's loop task has 8 KB by default).
+    static Settings tmp;
+    if (!hal.nvRead(SETTINGS_ADDR, &tmp, sizeof tmp)) return false;
+    if (!settingsValid(tmp)) return false;
     s = tmp;
     return true;
 }
